@@ -51,7 +51,9 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
-        if not self.instance and not attrs.get('slug'):
+        if self.instance and 'slug' in attrs and not attrs['slug']:
+            attrs['slug'] = self.instance.slug
+        if not attrs.get('slug') and (not self.instance or not self.instance.slug):
             slug = slugify(attrs.get('title', ''))[:250]
             if not slug:
                 raise serializers.ValidationError({'title': 'Use a title containing letters or numbers for the product URL.'})

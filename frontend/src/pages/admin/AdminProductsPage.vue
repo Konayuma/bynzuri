@@ -197,13 +197,17 @@ async function uploadImages(slug: string) {
   if (imageFiles.value.length === 0) return
   uploadingImages.value = true
   try {
-    for (let i = 0; i < imageFiles.value.length; i++) {
+    while (imageFiles.value.length) {
       const formData = new FormData()
-      formData.append('image', imageFiles.value[i])
+      formData.append('image', imageFiles.value[0])
       formData.append('alt_text', form.value.title)
-      formData.append('is_primary', i === 0 && currentImages.value.length === 0 ? 'true' : 'false')
-      formData.append('sort_order', String(currentImages.value.length + i))
-      await productService.uploadProductImage(slug, formData)
+      formData.append('is_primary', currentImages.value.length === 0 ? 'true' : 'false')
+      formData.append('sort_order', String(currentImages.value.length))
+      const uploaded = await productService.uploadProductImage(slug, formData)
+      currentImages.value.push(uploaded)
+      imageFiles.value.shift()
+      const preview = imagePreviews.value.shift()
+      if (preview) URL.revokeObjectURL(preview)
     }
   } finally {
     uploadingImages.value = false
@@ -237,6 +241,8 @@ async function saveProduct() {
     if (editingProduct.value) {
       const updated = await productService.updateProduct(editingProduct.value.slug, form.value)
       slug = updated.slug
+      editingProduct.value = { ...editingProduct.value, ...updated }
+      form.value.slug = slug
     } else {
       const created = await productService.createProduct(form.value)
       slug = created.slug

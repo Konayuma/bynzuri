@@ -73,6 +73,15 @@ class TestProductAPI:
         response = self.client.get(endpoint)
         assert Decimal(str(response.data['sale_price'])) == Decimal('79.99')
 
+    def test_blank_slug_on_edit_preserves_product_url(self, django_user_model):
+        user = django_user_model.objects.create_user(username='product-editor', email='editor@example.com', password='test-password', is_staff=True)
+        self.client.force_authenticate(user=user)
+        response = self.client.patch(f'{self.list_url}{self.product.slug}/', {'slug': '', 'price': '150.00'}, format='json')
+        assert response.status_code == 200
+        assert response.data['slug'] == 'test-oil'
+        self.product.refresh_from_db()
+        assert self.product.slug == 'test-oil'
+
     def test_storewide_discount_permissions_and_precedence(self, django_user_model):
         user = django_user_model.objects.create_user(username='store-test', email='store@example.com', password='test-password')
         self.client.force_authenticate(user=user)
