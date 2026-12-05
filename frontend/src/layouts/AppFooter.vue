@@ -17,6 +17,7 @@
             <li><router-link to="/catalog?category=hair-care" class="text-sm text-muted hover:text-background transition-colors">Hair Care</router-link></li>
             <li><router-link to="/catalog?category=hair-growth" class="text-sm text-muted hover:text-background transition-colors">Hair Growth</router-link></li>
             <li><router-link to="/catalog?category=oils" class="text-sm text-muted hover:text-background transition-colors">Oils</router-link></li>
+            <li><router-link to="/catalog?category=beauty-essentials" class="text-sm text-muted hover:text-background transition-colors">Skincare</router-link></li>
           </ul>
         </div>
 

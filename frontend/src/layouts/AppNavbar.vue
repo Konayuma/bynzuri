@@ -121,7 +121,7 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
       </router-link>
 
       <!-- Desktop nav links -->
-      <nav class="hidden lg:flex items-center gap-8 shrink-0" aria-label="Main navigation">
+      <nav class="hidden lg:flex items-center gap-5 xl:gap-8 shrink-0" aria-label="Main navigation">
         <router-link
           to="/catalog"
           :aria-current="isNavActive() ? 'page' : undefined"
@@ -161,6 +161,16 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
           ]"
         >
           Oils
+        </router-link>
+        <router-link
+          to="/catalog?category=beauty-essentials"
+          :aria-current="isNavActive('beauty-essentials') ? 'page' : undefined"
+          :class="[
+            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
+            isNavActive('beauty-essentials') ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
+          ]"
+        >
+          Skincare
         </router-link>
         <router-link
           to="/help"
@@ -267,8 +277,7 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
       v-if="uiStore.isMobileMenuOpen"
       class="lg:hidden border-t border-primary/20 bg-background"
     >
-      <nav class="px-4 py-4 space-y-3">
-        <router-link to="/wishlist" class="block py-2 text-sm font-medium text-muted hover:text-dark" @click="uiStore.closeMobileMenu">Wishlist</router-link>
+      <nav class="px-4 py-4 space-y-3" aria-label="Mobile navigation">
         <router-link
           to="/catalog"
           class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
@@ -297,6 +306,14 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
         >
           Oils
         </router-link>
+        <router-link
+          to="/catalog?category=beauty-essentials"
+          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
+          @click="uiStore.closeMobileMenu"
+        >
+          Skincare
+        </router-link>
+        <router-link to="/wishlist" class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors" @click="uiStore.closeMobileMenu">Wishlist</router-link>
         <router-link
           to="/help"
           class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"

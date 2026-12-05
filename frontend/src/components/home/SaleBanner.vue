@@ -23,7 +23,7 @@ onMounted(async () => { try { campaign.value = await productService.getCampaign(
       <div class="sale-banner__title"><span class="sale-banner__eyebrow">A little something special</span><h2>{{ campaign.title }}</h2></div>
       <p class="sale-banner__offer">{{ Number(campaign.percent) }}<span>% off</span></p>
       <div class="sale-banner__details"><p>{{ dateLabel }}</p><p>{{ campaign.fulfilment }}</p></div>
-      <router-link v-if="!compact" to="/catalog" class="sale-banner__link">Explore the collection <span aria-hidden="true">↗</span></router-link>
+      <router-link v-if="!compact" to="/catalog" class="sale-banner__link">Explore the collection <span aria-hidden="true">→</span></router-link>
     </div>
   </section>
 </template>

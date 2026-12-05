@@ -71,7 +71,7 @@ function handleToggleWishlist(e: Event) {
           :src="localProductImage"
           :alt="product.title"
           class="relative w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out motion-safe:group-hover:scale-[1.03]"
-          :class="{ 'opacity-0': imageLoading }"
+          :class="{ 'opacity-0': imageLoading, 'opacity-70': !imageLoading && !product.is_in_stock }"
           loading="lazy"
           decoding="async"
           @load="imageLoading = false"
@@ -81,15 +81,6 @@ function handleToggleWishlist(e: Event) {
           <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
         </div>
       </router-link>
-
-      <div
-        v-if="!product.is_in_stock"
-        class="pointer-events-none absolute inset-0 bg-black/40 flex items-center justify-center"
-      >
-        <span class="bg-background text-dark text-xs font-semibold px-4 py-1.5 rounded-full">
-          Out of Stock
-        </span>
-      </div>
     </div>
 
     <div class="flex items-start justify-between gap-1.5 mb-0.5">
@@ -122,10 +113,12 @@ function handleToggleWishlist(e: Event) {
     <div class="mt-auto pt-3">
       <button
         type="button"
-        class="w-full min-h-10 sm:min-h-11 px-3 rounded-full text-xs sm:text-sm font-semibold tracking-wide flex items-center justify-center gap-2 transition-all active:scale-[0.97] disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-        :class="added
-          ? 'bg-success text-white'
-          : 'bg-dark text-background hover:bg-dark/90'"
+        class="w-full min-h-10 sm:min-h-11 px-3 rounded-full text-xs sm:text-sm font-semibold tracking-wide flex items-center justify-center gap-2 transition-all active:scale-[0.97] disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+        :class="!product.is_in_stock
+          ? 'bg-stone-200 text-stone-700'
+          : added
+            ? 'bg-success text-white'
+            : 'bg-dark text-background hover:bg-dark/90 disabled:opacity-60'"
         :disabled="adding || !product.is_in_stock"
         :aria-busy="adding || undefined"
         :aria-label="!product.is_in_stock ? `${product.title} is out of stock` : `Add ${product.title} to cart`"

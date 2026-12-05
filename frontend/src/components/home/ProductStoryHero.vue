@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { Pause, Play } from '@lucide/vue'
+import { useProductStore } from '@/stores/product'
 
 interface HeroStep {
   number: string
   kicker: string
-  headingLine: string
-  headingAccent: string
+  title: string
   description: string
   ctaLabel: string
-  to: string
+  slug: string
   image: string
   imageAlt: string
   tabLabel: string
@@ -17,36 +18,33 @@ interface HeroStep {
 const steps: HeroStep[] = [
   {
     number: '01',
-    kicker: 'THE GROWTH ELIXIR',
-    headingLine: 'Step 1: Root &',
-    headingAccent: 'Scalp Revival',
+    kicker: 'Growth Elixir',
+    title: 'Root & scalp revival',
     description: 'A herbal hair oil created to nourish your scalp and support your hair care routine from the roots.',
     ctaLabel: 'Shop Elixir',
-    to: '/product/growth-elixir',
+    slug: 'growth-elixir',
     image: '/images/products/growthelixir.webp',
     imageAlt: 'By Nzuri Growth Elixir herbal hair oil',
     tabLabel: 'Growth Elixir',
   },
   {
     number: '02',
-    kicker: 'NOURISHING OIL MIX',
-    headingLine: 'Step 2: Length &',
-    headingAccent: 'Softening Care',
+    kicker: 'Nourishing Oil Mix',
+    title: 'Length & softening care',
     description: 'Give your lengths some love with a nourishing oil mix made for a softer-feeling finish.',
     ctaLabel: 'Shop Nourishing Oil',
-    to: '/product/nourishing-oil-mix',
+    slug: 'nourishing-oil-mix',
     image: '/images/products/nourishingoilmix.webp',
     imageAlt: 'By Nzuri Nourishing Oil Mix',
     tabLabel: 'Nourishing Oil',
   },
   {
     number: '03',
-    kicker: 'DEEP CONDITIONER',
-    headingLine: 'Step 3: Moisture &',
-    headingAccent: 'Strength Repair',
+    kicker: 'Deep Conditioner',
+    title: 'Moisture & strength repair',
     description: 'Rich botanical hydration crafted to restore softness, detangle gently, and strengthen dry curls.',
     ctaLabel: 'Shop Conditioner',
-    to: '/product/deep-conditioner',
+    slug: 'deep-conditioner',
     image: '/images/products/deepconditioner.webp',
     imageAlt: 'By Nzuri Deep Conditioner',
     tabLabel: 'Deep Conditioner',
@@ -55,8 +53,15 @@ const steps: HeroStep[] = [
 
 const CYCLE_MS = 5500
 const activeStep = ref(0)
-const paused = ref(false)
+// `hovering` is a temporary hold (pointer or focus inside the hero); `stopped`
+// is the visitor's explicit choice and is never undone automatically.
+const hovering = ref(false)
+const stopped = ref(false)
+const reducedMotion = ref(false)
 const current = computed(() => steps[activeStep.value]!)
+const productStore = useProductStore()
+// Only treat a step as sold out once the catalogue has confirmed it.
+const soldOut = computed(() => productStore.products.find((p) => p.slug === current.value.slug)?.is_in_stock === false)
 let cycleTimer: ReturnType<typeof setInterval> | undefined
 let reducedMotionMedia: MediaQueryList | undefined
 
@@ -69,32 +74,39 @@ function stopCycle() {
 
 function startCycle() {
   stopCycle()
-  if (reducedMotionMedia?.matches || paused.value) return
+  if (reducedMotion.value || hovering.value || stopped.value) return
   cycleTimer = setInterval(() => {
     activeStep.value = (activeStep.value + 1) % steps.length
   }, CYCLE_MS)
 }
 
+// Choosing a step is a clear signal the visitor wants to read it, so the
+// rotation stays off until they press play again.
 function selectStep(index: number) {
   activeStep.value = index
+  stopped.value = true
+  stopCycle()
+}
+
+function toggleStopped() {
+  stopped.value = !stopped.value
   startCycle()
 }
 
-function setPaused(value: boolean) {
-  paused.value = value
-  if (value) stopCycle()
-  else startCycle()
+function setHovering(value: boolean) {
+  hovering.value = value
+  startCycle()
 }
 
 function onMotionPreferenceChange() {
-  if (reducedMotionMedia?.matches) stopCycle()
-  else startCycle()
+  reducedMotion.value = Boolean(reducedMotionMedia?.matches)
+  startCycle()
 }
 
 onMounted(() => {
   reducedMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotionMedia.addEventListener('change', onMotionPreferenceChange)
-  startCycle()
+  onMotionPreferenceChange()
 })
 
 onUnmounted(() => {
@@ -106,31 +118,37 @@ onUnmounted(() => {
 <template>
   <section
     class="product-story"
-    aria-label="Discover our hair care products"
-    @mouseenter="setPaused(true)"
-    @mouseleave="setPaused(false)"
-    @focusin="setPaused(true)"
-    @focusout="setPaused(false)"
+    aria-labelledby="hero-title"
+    @mouseenter="setHovering(true)"
+    @mouseleave="setHovering(false)"
+    @focusin="setHovering(true)"
+    @focusout="setHovering(false)"
   >
     <div class="story-stage" :class="{ 'is-second': activeStep === 1, 'is-third': activeStep === 2 }">
-      <div class="story-line" aria-hidden="true">BY NZURI <span> / </span> HAIR CARE</div>
       <div class="story-layout">
         <div class="story-copy">
-          <Transition name="hero-copy" mode="out-in">
-            <div :key="current.number">
-              <p class="story-kicker"><span>{{ current.number }}</span> {{ current.kicker }}</p>
-              <h1>{{ current.headingLine }}<br /><em>{{ current.headingAccent }}</em></h1>
-              <p class="story-description">{{ current.description }}</p>
-              <div class="story-actions">
-                <RouterLink :to="current.to" class="story-button">
-                  {{ current.ctaLabel }} <span aria-hidden="true">↗</span>
-                </RouterLink>
-                <RouterLink to="/catalog" class="story-secondary">
-                  Shop all
-                </RouterLink>
+          <p class="story-eyebrow">Hair &amp; Skincare by Nzuri</p>
+          <h1 id="hero-title">Natural care for<br /><em>hair &amp; skin</em></h1>
+          <p class="story-lede">Handcrafted from raw, natural ingredients and delivered across Zambia.</p>
+
+          <div class="story-step">
+            <Transition name="hero-copy" mode="out-in">
+              <div :key="current.number">
+                <p class="story-kicker"><span>{{ current.number }}</span> {{ current.kicker }}</p>
+                <p class="story-step-title">{{ current.title }}</p>
+                <p class="story-description">{{ current.description }}</p>
+                <div class="story-actions">
+                  <RouterLink :to="`/product/${current.slug}`" class="story-button">
+                    {{ soldOut ? 'View product' : current.ctaLabel }} <span aria-hidden="true">→</span>
+                  </RouterLink>
+                  <RouterLink to="/catalog" class="story-secondary">
+                    Shop all
+                  </RouterLink>
+                  <span v-if="soldOut" class="story-stock">Currently sold out</span>
+                </div>
               </div>
-            </div>
-          </Transition>
+            </Transition>
+          </div>
         </div>
 
         <div class="story-product">
@@ -146,11 +164,10 @@ onUnmounted(() => {
               decoding="async"
             />
           </Transition>
-          <span class="product-caption" aria-hidden="true">THOUGHTFULLY MADE<br />FOR YOUR HAIR</span>
         </div>
       </div>
 
-      <div class="story-footer" role="group" aria-label="Featured routine steps">
+      <div class="story-footer" role="group" aria-label="A three-step hair care routine">
         <div class="story-tabs">
           <button
             v-for="(step, idx) in steps"
@@ -166,7 +183,16 @@ onUnmounted(() => {
           </button>
         </div>
         <span class="story-rule" aria-hidden="true"></span>
-        <span class="story-counter" aria-hidden="true">{{ current.number }} / 0{{ steps.length }}</span>
+        <button
+          v-if="!reducedMotion"
+          type="button"
+          class="story-toggle"
+          :aria-label="stopped ? 'Play product rotation' : 'Pause product rotation'"
+          @click="toggleStopped"
+        >
+          <Play v-if="stopped" aria-hidden="true" />
+          <Pause v-else aria-hidden="true" />
+        </button>
       </div>
     </div>
   </section>
@@ -205,13 +231,43 @@ onUnmounted(() => {
 .story-copy {
   max-width: 520px;
 }
+.story-eyebrow {
+  font: 600 12px 'Cinzel', serif;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin-bottom: 18px;
+}
+.story-lede {
+  font-size: 16px;
+  line-height: 1.65;
+  max-width: 420px;
+  opacity: 0.85;
+  margin: 18px 0 0;
+}
+.story-step {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(48, 35, 36, 0.16);
+  /* Reserve room for the longest step so the layout holds still on rotate. */
+  min-height: 212px;
+}
 .story-kicker {
-  font: 600 10px 'Cinzel', serif;
-  letter-spacing: 0.22em;
+  font: 600 12px 'Cinzel', serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   display: flex;
   align-items: center;
-  gap: 15px;
-  margin-bottom: 24px;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.story-step-title {
+  font: 500 20px/1.3 'Cinzel', serif;
+  letter-spacing: 0.01em;
+  margin: 0;
+}
+.story-stock {
+  font-size: 13px;
+  opacity: 0.75;
 }
 .story-kicker span {
   border: 1px solid currentColor;
@@ -234,11 +290,11 @@ onUnmounted(() => {
   margin-top: 8px;
 }
 .story-description {
-  font-size: 14px;
-  line-height: 1.75;
-  max-width: 380px;
+  font-size: 15px;
+  line-height: 1.65;
+  max-width: 400px;
   opacity: 0.82;
-  margin: 20px 0 28px;
+  margin: 8px 0 20px;
 }
 .story-actions {
   display: flex;
@@ -249,14 +305,14 @@ onUnmounted(() => {
 .story-button {
   display: inline-flex;
   align-items: center;
-  gap: 28px;
+  gap: 18px;
   min-height: 48px;
   border-radius: 99px;
   background: #302324;
   color: #fff9f5;
-  padding: 14px 22px;
-  font: 600 10px 'Cinzel', serif;
-  letter-spacing: 0.13em;
+  padding: 14px 24px;
+  font: 600 12px 'Cinzel', serif;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s;
 }
@@ -265,6 +321,7 @@ onUnmounted(() => {
 }
 .story-button:focus-visible,
 .story-secondary:focus-visible,
+.story-toggle:focus-visible,
 .story-tab:focus-visible {
   outline: 3px solid #87575d;
   outline-offset: 3px;
@@ -273,8 +330,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  font: 600 11px 'Cinzel', serif;
-  letter-spacing: 0.14em;
+  font: 600 12px 'Cinzel', serif;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #302324;
   text-decoration: underline;
@@ -311,25 +368,6 @@ onUnmounted(() => {
   filter: drop-shadow(0 26px 26px rgba(0, 0, 0, 0.2));
   pointer-events: none;
 }
-.product-caption {
-  position: absolute;
-  bottom: 2%;
-  right: 0;
-  z-index: 2;
-  font: 10px/1.7 'Cinzel', serif;
-  letter-spacing: 0.12em;
-  opacity: 0.65;
-}
-.story-line {
-  position: absolute;
-  top: 28px;
-  right: 5%;
-  z-index: 2;
-  font: 10px 'Cinzel', serif;
-  letter-spacing: 0.2em;
-  color: #473438;
-  opacity: 0.6;
-}
 .story-footer {
   position: relative;
   z-index: 2;
@@ -339,8 +377,6 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 18px;
-  font: 10px 'Cinzel', serif;
-  letter-spacing: 0.18em;
   color: #473438;
 }
 .story-tabs {
@@ -352,14 +388,14 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 6px 14px;
+  min-height: 44px;
+  padding: 6px 16px;
   border-radius: 999px;
   border: 1px solid rgba(48, 35, 36, 0.2);
   background: rgba(255, 255, 255, 0.45);
   color: #473438;
-  font: 600 10px 'Cinzel', serif;
-  letter-spacing: 0.12em;
+  font: 600 12px 'Cinzel', serif;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   transition: background 0.18s, border-color 0.18s, color 0.18s;
 }
@@ -380,8 +416,24 @@ onUnmounted(() => {
   opacity: 0.25;
   flex: 1;
 }
-.story-counter {
-  white-space: nowrap;
+.story-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(48, 35, 36, 0.2);
+  background: rgba(255, 255, 255, 0.45);
+  color: #473438;
+  transition: background 0.18s;
+}
+.story-toggle:hover {
+  background: rgba(255, 255, 255, 0.8);
+}
+.story-toggle svg {
+  width: 16px;
+  height: 16px;
 }
 .hero-copy-enter-active,
 .hero-copy-leave-active,
@@ -407,6 +459,19 @@ onUnmounted(() => {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .story-stage,
+  .story-button,
+  .story-tab,
+  .story-toggle,
+  .hero-copy-enter-active,
+  .hero-copy-leave-active,
+  .hero-img-enter-active,
+  .hero-img-leave-active {
+    transition: none;
+  }
+}
+
 @media (max-width: 768px) {
   .story-layout {
     grid-template-columns: 1fr;
@@ -414,14 +479,22 @@ onUnmounted(() => {
     gap: 16px;
     min-height: 0;
   }
-  .story-kicker {
-    margin-bottom: 14px;
+  .story-eyebrow {
+    margin-bottom: 12px;
   }
   .story-copy h1 {
-    font-size: clamp(1.75rem, 7.5vw, 2.35rem);
+    font-size: clamp(1.9rem, 8vw, 2.5rem);
+  }
+  .story-lede {
+    margin-top: 12px;
+    font-size: 0.9375rem;
+  }
+  .story-step {
+    margin-top: 20px;
+    padding-top: 18px;
+    min-height: 236px;
   }
   .story-description {
-    margin: 14px 0 20px;
     font-size: 0.9375rem;
     line-height: 1.55;
   }
@@ -431,17 +504,13 @@ onUnmounted(() => {
   .story-orbit {
     width: min(68%, 220px);
   }
-  .story-line,
-  .product-caption {
-    display: none;
-  }
   .story-footer {
     padding: 4px 20px 24px;
     gap: 12px;
+    align-items: flex-end;
   }
-  .story-rule,
-  .story-counter {
-    display: none;
+  .story-rule {
+    visibility: hidden;
   }
 }
 </style>
