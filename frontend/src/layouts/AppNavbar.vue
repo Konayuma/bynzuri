@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ShoppingBag, User, Search, Menu, X, Heart, Package, MapPin, LogOut, LogIn, UserPlus, LayoutDashboard, HelpCircle } from '@lucide/vue'
+import { ShoppingBag, User, Search, Menu, X, Heart, ChevronRight, Package, MapPin, LogOut, LogIn, UserPlus, LayoutDashboard, HelpCircle } from '@lucide/vue'
 import { useCartStore } from '@/stores/cart'
 import { useUserStore } from '@/stores/user'
 import { useUIStore } from '@/stores/ui'
@@ -15,18 +15,57 @@ const userStore = useUserStore()
 const uiStore = useUIStore()
 const wishlistStore = useWishlistStore()
 
-function isNavActive(category?: string) {
+interface NavLink { label: string; to: string; category?: string; path?: string }
+const navLinks: NavLink[] = [
+  { label: 'Shop All', to: '/catalog' },
+  { label: 'Hair Care', to: '/catalog?category=hair-care', category: 'hair-care' },
+  { label: 'Hair Growth', to: '/catalog?category=hair-growth', category: 'hair-growth' },
+  { label: 'Oils', to: '/catalog?category=oils', category: 'oils' },
+  { label: 'Skincare', to: '/catalog?category=beauty-essentials', category: 'beauty-essentials' },
+  { label: 'Help & Support', to: '/help', path: '/help' },
+]
+
+function isLinkActive(link: NavLink) {
+  if (link.path) return route.path === link.path
   if (route.path !== '/catalog') return false
   const current = typeof route.query.category === 'string' ? route.query.category : ''
-  return category ? current === category : !current
+  return link.category ? current === link.category : !current
+}
+const activeIndex = computed(() => navLinks.findIndex(isLinkActive))
+
+// Sliding highlight: follows the hovered or focused link and rests on the
+// current page's link, so the nav always shows where you are.
+const desktopNav = ref<HTMLElement | null>(null)
+const hoverIndex = ref(-1)
+const pill = ref({ left: 0, width: 0, visible: false, instant: true })
+
+function movePill() {
+  const index = hoverIndex.value >= 0 ? hoverIndex.value : activeIndex.value
+  const el = desktopNav.value?.querySelectorAll<HTMLElement>('[data-nav-link]')[index]
+  if (!el || !el.offsetWidth) {
+    pill.value = { ...pill.value, visible: false }
+    return
+  }
+  // Appear in place rather than sliding in from the left edge.
+  pill.value = { left: el.offsetLeft, width: el.offsetWidth, visible: true, instant: !pill.value.visible }
+}
+function setHover(index: number) {
+  hoverIndex.value = index
+  movePill()
 }
 
 const searchQuery = ref('')
 const mobileSearchOpen = ref(false)
 const scrolled = ref(false)
+// Away from the top the bar floats as a compact pill. It returns to full width
+// at the top, and whenever the mobile menu or search needs the room.
+const isPill = computed(() => scrolled.value && !uiStore.isMobileMenuOpen && !mobileSearchOpen.value)
+const cartBump = ref(false)
+let cartBumpTimer: ReturnType<typeof setTimeout> | undefined
 const accountOpen = ref(false)
 const accountMenu = ref<HTMLElement | null>(null)
 const accountTrigger = ref<HTMLButtonElement | null>(null)
+const menuToggle = ref<HTMLButtonElement | null>(null)
 
 function closeAccount(restoreFocus = false) {
   accountOpen.value = false
@@ -38,9 +77,14 @@ function onOutsidePointer(event: PointerEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && accountOpen.value) {
+  if (event.key !== 'Escape') return
+  if (accountOpen.value) {
     event.preventDefault()
     closeAccount(true)
+  } else if (uiStore.isMobileMenuOpen) {
+    event.preventDefault()
+    uiStore.closeMobileMenu()
+    menuToggle.value?.focus()
   }
 }
 
@@ -74,8 +118,7 @@ async function toggleSearch() {
 }
 
 function onScroll() {
-  const y = window.scrollY
-  scrolled.value = y > 20
+  scrolled.value = window.scrollY > 24
 }
 
 watch(() => route.query.search, (val) => {
@@ -83,36 +126,54 @@ watch(() => route.query.search, (val) => {
 }, { immediate: true })
 
 onMounted(() => {
+  onScroll()
   window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('resize', movePill)
+  document.fonts?.ready.then(movePill).catch(() => {})
+  movePill()
   document.addEventListener('pointerdown', onOutsidePointer)
   document.addEventListener('keydown', onKeydown)
 })
 onUnmounted(() => {
   window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('resize', movePill)
+  if (cartBumpTimer) clearTimeout(cartBumpTimer)
   document.removeEventListener('pointerdown', onOutsidePointer)
   document.removeEventListener('keydown', onKeydown)
 })
 watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.closeMobileMenu(); closeAccount() })
+watch(activeIndex, () => nextTick(movePill))
+watch(() => cartStore.itemCount, (count, previous) => {
+  if (count <= previous) return
+  cartBump.value = false
+  if (cartBumpTimer) clearTimeout(cartBumpTimer)
+  nextTick(() => {
+    cartBump.value = true
+    cartBumpTimer = setTimeout(() => { cartBump.value = false }, 450)
+  })
+})
 </script>
 
 <template>
   <header
-    :class="[
-      'sticky top-0 z-50 bg-background/95 backdrop-blur-lg border-b border-primary/20 transition-all duration-300',
-      scrolled ? 'shadow-[0_1px_12px_rgba(0,0,0,0.04)]' : '',
-    ]"
+    class="site-header sticky z-50"
+    :class="{ 'is-pill': isPill }"
   >
     <!-- Main nav row -->
-    <div class="max-w-7xl mx-auto px-3 sm:px-4 h-[72px] flex items-center gap-2 sm:gap-4">
+    <div class="nav-row max-w-7xl mx-auto px-3 sm:px-4 flex items-center gap-2 sm:gap-4">
       <!-- Mobile menu toggle -->
       <button
         class="lg:hidden grid h-11 w-11 place-items-center hover:bg-primary/30 rounded-lg transition-colors active:scale-95 shrink-0"
+        ref="menuToggle"
         @click="uiStore.toggleMobileMenu"
         aria-label="Toggle menu"
+        aria-controls="mobile-menu"
         :aria-expanded="uiStore.isMobileMenuOpen"
       >
-        <Menu v-if="!uiStore.isMobileMenuOpen" class="w-6 h-6 text-dark" />
-        <X v-else class="w-6 h-6 text-dark" />
+        <Transition name="menu-icon" mode="out-in">
+          <X v-if="uiStore.isMobileMenuOpen" class="w-6 h-6 text-dark" />
+          <Menu v-else class="w-6 h-6 text-dark" />
+        </Transition>
       </button>
 
       <!-- Logo -->
@@ -121,66 +182,25 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
       </router-link>
 
       <!-- Desktop nav links -->
-      <nav class="hidden lg:flex items-center gap-5 xl:gap-8 shrink-0" aria-label="Main navigation">
+      <nav ref="desktopNav" class="desktop-nav hidden lg:flex items-center shrink-0" aria-label="Main navigation" @mouseleave="setHover(-1)" @focusout="setHover(-1)">
+        <span
+          class="nav-pill"
+          :class="{ 'is-visible': pill.visible, 'is-instant': pill.instant }"
+          :style="{ width: `${pill.width}px`, transform: `translateX(${pill.left}px)` }"
+          aria-hidden="true"
+        ></span>
         <router-link
-          to="/catalog"
-          :aria-current="isNavActive() ? 'page' : undefined"
-          :class="[
-            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
-            isNavActive() ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
-          ]"
+          v-for="(link, index) in navLinks"
+          :key="link.to"
+          :to="link.to"
+          data-nav-link
+          class="nav-link"
+          :class="{ 'is-active': activeIndex === index }"
+          :aria-current="activeIndex === index ? 'page' : undefined"
+          @mouseenter="setHover(index)"
+          @focus="setHover(index)"
         >
-          Shop All
-        </router-link>
-        <router-link
-          to="/catalog?category=hair-care"
-          :aria-current="isNavActive('hair-care') ? 'page' : undefined"
-          :class="[
-            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
-            isNavActive('hair-care') ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
-          ]"
-        >
-          Hair Care
-        </router-link>
-        <router-link
-          to="/catalog?category=hair-growth"
-          :aria-current="isNavActive('hair-growth') ? 'page' : undefined"
-          :class="[
-            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
-            isNavActive('hair-growth') ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
-          ]"
-        >
-          Hair Growth
-        </router-link>
-        <router-link
-          to="/catalog?category=oils"
-          :aria-current="isNavActive('oils') ? 'page' : undefined"
-          :class="[
-            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
-            isNavActive('oils') ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
-          ]"
-        >
-          Oils
-        </router-link>
-        <router-link
-          to="/catalog?category=beauty-essentials"
-          :aria-current="isNavActive('beauty-essentials') ? 'page' : undefined"
-          :class="[
-            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
-            isNavActive('beauty-essentials') ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
-          ]"
-        >
-          Skincare
-        </router-link>
-        <router-link
-          to="/help"
-          :aria-current="route.path === '/help' ? 'page' : undefined"
-          :class="[
-            'text-sm font-medium transition-colors relative after:absolute after:bottom-[-22px] after:left-0 after:w-full after:h-[2px] after:bg-dark after:transition-transform after:duration-200',
-            route.path === '/help' ? 'text-dark after:scale-x-100' : 'text-muted hover:text-dark after:scale-x-0 hover:after:scale-x-100',
-          ]"
-        >
-          Help &amp; Support
+          {{ link.label }}
         </router-link>
       </nav>
 
@@ -248,12 +268,13 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
         <button
           class="grid h-11 w-11 place-items-center hover:bg-primary/30 rounded-lg transition-colors relative active:scale-95"
           @click="uiStore.openCart"
-          aria-label="Open cart"
+          :aria-label="cartStore.itemCount > 0 ? `Open cart (${cartStore.itemCount} items)` : 'Open cart'"
         >
           <ShoppingBag class="w-5 h-5 text-dark" />
           <span
             v-if="cartStore.itemCount > 0"
-            class="absolute -top-0.5 -right-0.5 bg-dark text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center"
+            class="cart-badge absolute top-0.5 right-0.5 bg-dark text-white text-[11px] font-bold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center tabular-nums"
+            :class="{ 'is-bumped': cartBump }"
           >
             {{ cartStore.itemCount }}
           </span>
@@ -273,63 +294,119 @@ watch(() => route.fullPath, () => { mobileSearchOpen.value = false; uiStore.clos
     </div>
 
     <!-- Mobile menu -->
-    <div
-      v-if="uiStore.isMobileMenuOpen"
-      class="lg:hidden border-t border-primary/20 bg-background"
-    >
-      <nav class="px-4 py-4 space-y-3" aria-label="Mobile navigation">
-        <router-link
-          to="/catalog"
-          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
-          @click="uiStore.closeMobileMenu"
-        >
-          Shop All
-        </router-link>
-        <router-link
-          to="/catalog?category=hair-care"
-          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
-          @click="uiStore.closeMobileMenu"
-        >
-          Hair Care
-        </router-link>
-        <router-link
-          to="/catalog?category=hair-growth"
-          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
-          @click="uiStore.closeMobileMenu"
-        >
-          Hair Growth
-        </router-link>
-        <router-link
-          to="/catalog?category=oils"
-          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
-          @click="uiStore.closeMobileMenu"
-        >
-          Oils
-        </router-link>
-        <router-link
-          to="/catalog?category=beauty-essentials"
-          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
-          @click="uiStore.closeMobileMenu"
-        >
-          Skincare
-        </router-link>
-        <router-link to="/wishlist" class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors" @click="uiStore.closeMobileMenu">Wishlist</router-link>
-        <router-link
-          to="/help"
-          class="block py-2 text-sm font-medium text-muted hover:text-dark transition-colors"
-          @click="uiStore.closeMobileMenu"
-        >
-          Help &amp; Support
-        </router-link>
-      </nav>
-    </div>
+    <Transition name="mobile-menu">
+      <div
+        v-if="uiStore.isMobileMenuOpen"
+        id="mobile-menu"
+        class="mobile-menu lg:hidden border-t border-primary/20"
+      >
+        <nav class="px-3 py-3" aria-label="Mobile navigation">
+          <router-link
+            v-for="(link, index) in navLinks"
+            :key="link.to"
+            :to="link.to"
+            class="mobile-link"
+            :class="{ 'is-active': activeIndex === index }"
+            :style="{ '--i': index }"
+            :aria-current="activeIndex === index ? 'page' : undefined"
+            @click="uiStore.closeMobileMenu"
+          >
+            <span>{{ link.label }}</span>
+            <ChevronRight aria-hidden="true" />
+          </router-link>
+          <div class="mobile-extras" :style="{ '--i': navLinks.length }">
+            <router-link to="/wishlist" @click="uiStore.closeMobileMenu">
+              <Heart aria-hidden="true" />
+              <span>Wishlist<template v-if="wishlistStore.count > 0"> ({{ wishlistStore.count }})</template></span>
+            </router-link>
+            <router-link :to="userStore.isAuthenticated ? '/account' : '/auth/login'" @click="uiStore.closeMobileMenu">
+              <User aria-hidden="true" />
+              <span>{{ userStore.isAuthenticated ? 'My account' : 'Sign in' }}</span>
+            </router-link>
+          </div>
+        </nav>
+      </div>
+    </Transition>
+    <Transition name="menu-scrim">
+      <div v-if="uiStore.isMobileMenuOpen" class="menu-scrim lg:hidden" aria-hidden="true" @click="uiStore.closeMobileMenu"></div>
+    </Transition>
   </header>
 </template>
 
 <style scoped>
-.brand-mark { display:flex; align-items:center; justify-content:center; width:100px; height:68px; }
+/* Header shell: a full-width frosted bar at the top of the page that shrinks
+   into a floating pill once the visitor scrolls. */
+.site-header {
+  top: 0;
+  width: 100%;
+  margin-inline: auto;
+  border: 1px solid transparent;
+  border-bottom-color: color-mix(in srgb, var(--color-primary, #e8d2d4) 45%, transparent);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--color-background, #fcf9f9) 90%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  transition: width .38s cubic-bezier(.2, .8, .2, 1), top .38s cubic-bezier(.2, .8, .2, 1), border-radius .38s cubic-bezier(.2, .8, .2, 1), box-shadow .3s ease, border-color .3s ease, background-color .3s ease;
+}
+.site-header.is-pill {
+  top: 10px;
+  width: min(1120px, calc(100% - 20px));
+  border-color: rgba(112, 76, 80, .14);
+  border-radius: 32px;
+  background: color-mix(in srgb, var(--color-background, #fcf9f9) 82%, transparent);
+  box-shadow: 0 10px 34px rgba(45, 27, 30, .12), 0 2px 8px rgba(45, 27, 30, .05);
+}
+.nav-row { height: 72px; transition: height .3s ease, padding .3s ease; }
+.is-pill .nav-row { height: 58px; padding-inline: 14px; }
+.brand-mark { transition: transform .3s ease, opacity .2s ease; transform-origin: left center; }
+.is-pill .brand-mark { transform: scale(.92); }
+
+/* Desktop links with a sliding highlight */
+.desktop-nav { position: relative; }
+.nav-pill { position: absolute; left: 0; top: 50%; height: 36px; margin-top: -18px; border-radius: 999px; background: #f1e4e5; opacity: 0; pointer-events: none; transition: transform .28s cubic-bezier(.2, .8, .2, 1), width .28s cubic-bezier(.2, .8, .2, 1), opacity .18s ease; }
+.nav-pill.is-visible { opacity: 1; }
+.nav-pill.is-instant { transition: opacity .18s ease; }
+.nav-link { position: relative; display: inline-flex; align-items: center; height: 44px; padding: 0 10px; border-radius: 999px; font-size: .875rem; font-weight: 500; color: #6b5f60; white-space: nowrap; transition: color .18s ease; }
+.nav-link:hover, .nav-link.is-active { color: #261f20; }
+.nav-link.is-active { font-weight: 600; }
+.nav-link:focus-visible { outline: 2px solid #875e64; outline-offset: -4px; }
+@media (min-width: 1280px) { .nav-link { padding: 0 14px; } }
+
+/* Cart badge pops when something is added */
+.cart-badge.is-bumped { animation: cart-bump .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes cart-bump { 0% { transform: scale(1); } 35% { transform: scale(1.45); } 100% { transform: scale(1); } }
+
+/* Mobile menu */
+.mobile-menu { position: relative; z-index: 1; background: var(--color-background, #faf8f6); max-height: calc(100dvh - 60px); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 18px 30px rgba(45, 27, 30, .1); }
+.mobile-link { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 12px; border-radius: 14px; font-size: 1rem; font-weight: 500; color: #3a2f30; transition: background .15s ease; }
+.mobile-link svg { width: 18px; height: 18px; color: #a8989a; }
+.mobile-link:active { background: #f7edee; }
+.mobile-link.is-active { background: #f1e4e5; color: #261f20; font-weight: 600; }
+.mobile-extras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; padding-top: 12px; border-top: 1px solid #eee4e4; }
+.mobile-extras a { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 14px; border: 1px solid rgba(112, 76, 80, .16); font-size: .9rem; font-weight: 500; color: #3a2f30; }
+.mobile-extras svg { width: 18px; height: 18px; }
+.mobile-link:focus-visible, .mobile-extras a:focus-visible { outline: 2px solid #875e64; outline-offset: -2px; }
+.menu-scrim { position: absolute; left: 0; right: 0; top: 100%; z-index: -1; height: 100dvh; background: rgba(31, 21, 23, .32); }
+
+.mobile-menu-enter-active { transition: opacity .22s ease, transform .28s cubic-bezier(.2, .8, .2, 1); }
+.mobile-menu-leave-active { transition: opacity .15s ease, transform .15s ease; }
+.mobile-menu-enter-from, .mobile-menu-leave-to { opacity: 0; transform: translateY(-8px); }
+.mobile-menu-enter-active .mobile-link, .mobile-menu-enter-active .mobile-extras { animation: menu-item-in .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 28ms + 40ms); }
+@keyframes menu-item-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.menu-scrim-enter-active, .menu-scrim-leave-active { transition: opacity .2s ease; }
+.menu-scrim-enter-from, .menu-scrim-leave-to { opacity: 0; }
+.menu-icon-enter-active, .menu-icon-leave-active { transition: opacity .12s ease, transform .12s ease; }
+.menu-icon-enter-from { opacity: 0; transform: rotate(-45deg) scale(.8); }
+.menu-icon-leave-to { opacity: 0; transform: rotate(45deg) scale(.8); }
+
+@media (prefers-reduced-motion: reduce) {
+  .site-header, .nav-row, .brand-mark, .nav-pill, .nav-link, .mobile-menu-enter-active, .mobile-menu-leave-active, .menu-scrim-enter-active, .menu-scrim-leave-active, .menu-icon-enter-active, .menu-icon-leave-active { transition: none; }
+  .cart-badge.is-bumped, .mobile-menu-enter-active .mobile-link, .mobile-menu-enter-active .mobile-extras { animation: none; }
+}
+
+.brand-mark { display:flex; align-items:center; justify-content:center; width:100px; height:68px; max-height:100%; }
 .brand-mark img { width:100%; height:100%; object-fit:contain; }
-@media (max-width: 639px) { .brand-mark { width:78px; overflow:hidden; } .brand-mark img { transform:scale(1.45); } }
+@media (max-width: 639px) { .brand-mark { width:78px; overflow:hidden; } .brand-mark img { transform:scale(1.45); } .is-pill .brand-mark { transform:none; } }
 .account-wrap { position: relative; }
 .account-trigger { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; color:#261f20; transition:background .15s, transform .15s; }
 .account-trigger:hover, .account-trigger[aria-expanded="true"] { background:#f1e4e5; }
