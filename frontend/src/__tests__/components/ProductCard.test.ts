@@ -81,6 +81,19 @@ describe('ProductCard', () => {
     expect(outBtn?.attributes('disabled')).toBeDefined()
   })
 
+  it('adds the last item for a guest even when randomUUID is unavailable', async () => {
+    const wrapper = createWrapper({ ...mockProduct, stock: 1 })
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => { throw new Error('unavailable') })
+    try {
+      await wrapper.get('button[aria-label="Add Growth Oil to cart"]').trigger('click')
+      await flushPromises()
+      expect(useCartStore().items[0]?.quantity).toBe(1)
+      await wrapper.get('button[aria-label="Add Growth Oil to cart"]').trigger('click')
+      await flushPromises()
+      expect(useCartStore().items[0]?.quantity).toBe(1)
+    } finally { uuid.mockRestore() }
+  })
+
   it('renders product image when available', () => {
     const wrapper = createWrapper()
     const img = wrapper.find('img')

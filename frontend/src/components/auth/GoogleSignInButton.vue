@@ -50,6 +50,8 @@ const emit = defineEmits<{
 const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
 const buttonContainer = ref<HTMLElement | null>(null)
 const ready = ref(false)
+const failed = ref(false)
+const loading = ref(false)
 
 let scriptPromise: Promise<void> | null = null
 
@@ -58,30 +60,39 @@ function loadGoogleScript(): Promise<void> {
   if (window.google?.accounts?.id) return Promise.resolve()
   if (scriptPromise) return scriptPromise
 
-  scriptPromise = new Promise((resolve, reject) => {
+  const pending = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]')
-    if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true })
-      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In')), { once: true })
-      return
+    const script = existing || document.createElement('script')
+    const timer = window.setTimeout(() => fail(), 10000)
+    function fail() {
+      window.clearTimeout(timer)
+      script.remove()
+      reject(new Error('Failed to load Google Sign-In'))
     }
-    const script = document.createElement('script')
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.defer = true
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Failed to load Google Sign-In'))
-    document.head.appendChild(script)
-  })
-  return scriptPromise
+    script.addEventListener('load', () => { window.clearTimeout(timer); resolve() }, { once: true })
+    script.addEventListener('error', fail, { once: true })
+    if (!existing) document.head.appendChild(script)
+  }).catch((error) => { scriptPromise = null; throw error })
+  scriptPromise = pending
+  return pending
 }
 
-onMounted(async () => {
-  if (!clientId || !buttonContainer.value) return
+async function renderGoogleButton() {
+  if (!clientId || !buttonContainer.value || loading.value) return
+  loading.value = true
+  failed.value = false
   try {
     await loadGoogleScript()
     const gsi = window.google?.accounts?.id
-    if (!gsi || !buttonContainer.value) return
+    if (!gsi) {
+      scriptPromise = null
+      document.querySelector('script[src="https://accounts.google.com/gsi/client"]')?.remove()
+      throw new Error('Google Sign-In did not initialize')
+    }
+    if (!buttonContainer.value) return
     gsi.initialize({
       client_id: clientId,
       callback: (response) => {
@@ -103,12 +114,17 @@ onMounted(async () => {
     })
     ready.value = true
   } catch {
+    failed.value = true
     emit('error', 'Google sign-in is temporarily unavailable. Use email instead.')
+  } finally {
+    loading.value = false
   }
-})
+}
+onMounted(renderGoogleButton)
 </script>
 
 <template>
+  <p v-if="!clientId" class="text-sm text-muted">Google sign-in is currently unavailable. Please sign in with email.</p>
   <div v-if="clientId" class="space-y-4">
     <div class="relative">
       <span
@@ -122,6 +138,7 @@ onMounted(async () => {
         class="flex min-h-[44px] w-full items-center justify-center transition-opacity"
         :class="disabled ? 'pointer-events-none opacity-60' : ''"
       />
+      <button v-if="failed" type="button" class="w-full text-sm underline" @click="renderGoogleButton">Retry Google sign-in</button>
     </div>
     <div class="relative flex items-center" aria-hidden="true">
       <div class="flex-grow border-t border-primary/50" />

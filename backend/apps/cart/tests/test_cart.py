@@ -38,6 +38,17 @@ class TestCartAPI:
         response = self.client.post('/api/cart/add/', {'product': str(self.product.id), 'quantity': 3}, format='json')
         assert response.data['items'][0]['quantity'] == 4
 
+    def test_last_item_can_be_added_once(self, user):
+        self.product.stock = 1
+        self.product.save(update_fields=['stock'])
+        self.client.force_authenticate(user=user)
+        data = {'product': str(self.product.id), 'quantity': 1}
+        response = self.client.post('/api/cart/add/', data, format='json')
+        assert response.status_code == 201
+        assert response.data['items'][0]['quantity'] == 1
+        assert self.client.post('/api/cart/add/', data, format='json').status_code == 400
+        assert CartItem.objects.get(cart__user=user, product=self.product).quantity == 1
+
     def test_update_cart_item(self, user):
         self.client.force_authenticate(user=user)
         self.client.post('/api/cart/add/', {'product': str(self.product.id), 'quantity': 1}, format='json')

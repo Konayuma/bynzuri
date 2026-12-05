@@ -95,7 +95,7 @@ export const useCartStore = defineStore('cart', () => {
       existing.quantity += quantity
     } else {
       cart.value.items.push({
-        id: `guest_${crypto.randomUUID()}`,
+        id: `guest_${Date.now()}_${Math.random().toString(36).slice(2)}`,
         product,
         quantity,
         total_price: (parseFloat(product.sale_price ?? product.price) * quantity).toFixed(2)
