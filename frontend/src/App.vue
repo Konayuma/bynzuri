@@ -207,9 +207,10 @@ function handleToastAction() {
 </template>
 
 <style>
+/* No resting transform here: a transformed ancestor traps position: fixed
+   descendants (dialogs, overlays) inside the page instead of the viewport. */
 .route-transition {
   opacity: 1;
-  transform: translateY(0);
 }
 .route-enter {
   animation: routeFadeIn 0.2s ease-out;
