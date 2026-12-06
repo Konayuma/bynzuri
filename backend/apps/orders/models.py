@@ -38,6 +38,7 @@ class Order(models.Model):
     delivery_method = models.CharField(max_length=50)
     payment_method = models.CharField(max_length=50)
     notes = models.TextField(blank=True)
+    recipient_name = models.CharField(max_length=100, blank=True, default='')
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -34,18 +34,54 @@ class TestOrderCreation:
         CartItem.objects.create(cart=cart, product=self.product, quantity=2)
         return cart
 
-    def test_create_order_success(self, user):
-        self.client.force_authenticate(user=user)
-        self._setup_cart(user)
-
-        response = self.client.post('/api/orders/', {
+    def _order_payload(self):
+        return {
             'province': 'Lusaka',
             'town': 'Lusaka',
             'street_address': '123 Main Road',
             'phone': '260977000000',
             'delivery_method': str(self.delivery.id),
             'payment_method': 'mtn_momo'
-        }, format='json')
+        }
+
+    def test_recipient_name_is_saved_and_returned(self, user):
+        self.client.force_authenticate(user=user)
+        self._setup_cart(user)
+        payload = {**self._order_payload(), 'recipient_name': '  Mutale Banda  '}
+        response = self.client.post('/api/orders/', payload, format='json')
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['recipient_name'] == 'Mutale Banda'
+        assert Order.objects.get(id=response.data['id']).recipient_name == 'Mutale Banda'
+        detail = self.client.get(f"/api/orders/{response.data['id']}/")
+        assert detail.data['recipient_name'] == 'Mutale Banda'
+
+    def test_recipient_name_defaults_to_blank(self, user):
+        self.client.force_authenticate(user=user)
+        self._setup_cart(user)
+        response = self.client.post('/api/orders/', self._order_payload(), format='json')
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['recipient_name'] == ''
+
+    def test_recipient_name_over_100_chars_is_rejected(self, user):
+        self.client.force_authenticate(user=user)
+        self._setup_cart(user)
+        response = self.client.post('/api/orders/', {**self._order_payload(), 'recipient_name': 'x' * 101}, format='json')
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_admin_order_list_includes_recipient_name(self, user):
+        self.client.force_authenticate(user=user)
+        self._setup_cart(user)
+        self.client.post('/api/orders/', {**self._order_payload(), 'recipient_name': 'Mutale Banda'}, format='json')
+        user.is_staff = True; user.save(); self.client.force_authenticate(user=user)
+        response = self.client.get('/api/orders/admin/')
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['results'][0]['recipient_name'] == 'Mutale Banda'
+
+    def test_create_order_success(self, user):
+        self.client.force_authenticate(user=user)
+        self._setup_cart(user)
+
+        response = self.client.post('/api/orders/', self._order_payload(), format='json')
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['status'] == 'awaiting_payment'

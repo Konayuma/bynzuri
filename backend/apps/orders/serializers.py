@@ -17,7 +17,7 @@ class OrderListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'status', 'total_amount', 'delivery_fee',
             'grand_total', 'items', 'item_count',
-            'province', 'town', 'payment_method',
+            'province', 'town', 'payment_method', 'recipient_name',
             'created_at'
         ]
 
@@ -34,6 +34,7 @@ class OrderCreateSerializer(serializers.Serializer):
     delivery_method = serializers.CharField(max_length=50)
     payment_method = serializers.CharField(max_length=50)
     notes = serializers.CharField(required=False, allow_blank=True)
+    recipient_name = serializers.CharField(max_length=100, required=False, allow_blank=True, trim_whitespace=True)
 
 
 class AdminOrderSerializer(serializers.ModelSerializer):
@@ -49,7 +50,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
             'total_amount', 'delivery_fee', 'grand_total',
             'items', 'item_count', 'province', 'town',
             'street_address', 'phone', 'delivery_method',
-            'payment_method', 'notes', 'created_at', 'updated_at',
+            'payment_method', 'notes', 'recipient_name', 'created_at', 'updated_at',
         ]
 
     def get_item_count(self, obj):

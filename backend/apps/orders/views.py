@@ -80,7 +80,8 @@ class OrderListCreateView(views.APIView):
                 province=serializer.validated_data['province'], town=serializer.validated_data['town'],
                 street_address=serializer.validated_data['street_address'], phone=serializer.validated_data['phone'],
                 delivery_method=serializer.validated_data['delivery_method'], payment_method=serializer.validated_data['payment_method'],
-                notes=serializer.validated_data.get('notes', '')
+                notes=serializer.validated_data.get('notes', ''),
+                recipient_name=serializer.validated_data.get('recipient_name', ''),
             )
             OrderItem.objects.bulk_create([OrderItem(order=order, **item) for item in order_items_data])
             from .email_notifications import queue_order_created
