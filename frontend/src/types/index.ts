@@ -97,6 +97,7 @@ export interface Order {
   town: string
   delivery_method: string
   payment_method: string
+  recipient_name?: string
   created_at: string
 }
 

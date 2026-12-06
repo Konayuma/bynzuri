@@ -149,8 +149,14 @@ onMounted(loadOrders)
           </thead>
           <tbody>
             <tr v-for="order in orders" :key="order.id" class="border-b border-gray-50 hover:bg-gray-50">
-              <td class="px-4 py-3 font-mono text-xs">{{ order.id.slice(0, 8) }}...</td>
-              <td class="px-4 py-3 hidden md:table-cell">{{ order.user_name || 'N/A' }}</td>
+              <td class="px-4 py-3 font-mono text-xs">
+                {{ order.id.slice(0, 8) }}...
+                <span v-if="order.recipient_name" class="block font-sans text-gray-500 break-words md:hidden">For: {{ order.recipient_name }}</span>
+              </td>
+              <td class="px-4 py-3 hidden md:table-cell">
+                {{ order.user_name || 'N/A' }}
+                <span v-if="order.recipient_name" class="block text-xs text-gray-500 break-words">For: {{ order.recipient_name }}</span>
+              </td>
               <td class="px-4 py-3">
                 <span class="inline-block px-2 py-1 text-xs rounded-full font-medium" :class="{
                   'bg-yellow-100 text-yellow-700': order.status === 'awaiting_payment',

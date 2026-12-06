@@ -103,6 +103,10 @@ onMounted(async () => {
             <span class="text-muted">Order Reference</span>
             <span class="font-medium text-dark">{{ order.id.slice(0, 8).toUpperCase() }}</span>
           </div>
+          <div v-if="order.recipient_name" class="flex justify-between gap-4 text-sm">
+            <span class="text-muted shrink-0">Order for</span>
+            <span class="font-medium text-dark text-right break-words min-w-0">{{ order.recipient_name }}</span>
+          </div>
           <div class="flex justify-between text-sm">
             <span class="text-muted">Total</span>
             <span class="font-semibold text-dark">K{{ order.grand_total }}</span>

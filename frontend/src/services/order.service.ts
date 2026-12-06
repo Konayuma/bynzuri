@@ -11,6 +11,7 @@ export const orderService = {
     street_address: string
     phone: string
     notes?: string
+    recipient_name?: string
   }): Promise<Order> {
     const response = await api.post('/orders/', data)
     return response.data
