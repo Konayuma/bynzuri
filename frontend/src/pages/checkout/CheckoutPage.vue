@@ -11,7 +11,7 @@ import BaseInput from '@/components/base/BaseInput.vue'
 import BaseSelect from '@/components/base/BaseSelect.vue'
 import { ChevronLeft, ChevronRight, ChevronDown, MapPin, Loader2, CheckCircle2, XCircle, Smartphone, ShoppingBag } from '@lucide/vue'
 import type { Province, Town, DeliveryMethod, Address, Order } from '@/types'
-import { isEmail, isValidName, isValidStreetAddress, isZambianPhone, isZambianMobileMoneyPhone, normalizeZambianPhone } from '@/utils/formValidation'
+import { isValidName, isValidStreetAddress, isZambianPhone, isZambianMobileMoneyPhone, normalizeZambianPhone } from '@/utils/formValidation'
 import { signatureImage } from '@/utils/productImage'
 import { useDialogFocus } from '@/composables/useDialogFocus'
 
@@ -80,10 +80,9 @@ const townsError = ref('')
 let townRequest = 0
 
 const form = ref({
-  first_name: '',
-  last_name: '',
-  email: '',
   phone: '260',
+  for_someone_else: false,
+  recipient_name: '',
   province: '',
   town: '',
   street_address: '',
@@ -93,12 +92,17 @@ const form = ref({
   notes: ''
 })
 
-const totalSteps = 4
-const stepLabels = ['Details', 'Location', 'Delivery', 'Payment']
+const totalSteps = 3
+const stepLabels = ['Details', 'Delivery', 'Payment']
+const formEl = ref<HTMLFormElement | null>(null)
+const accountName = computed(() => {
+  const user = userStore.user
+  return [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.email || ''
+})
 const mobileSummaryOpen = ref(false)
 
 const stepTitle = computed(() => {
-  const titles = ['', 'Your Details', 'Delivery Location', 'Delivery Method', 'Review & Pay']
+  const titles = ['', 'Delivery details', 'Delivery method', 'Review & Pay']
   return titles[currentStep.value]
 })
 
@@ -125,10 +129,22 @@ const summaryItemCount = computed(() =>
   summaryItems.value.reduce((sum, item) => sum + item.quantity, 0)
 )
 
-function goToStep(step: number) {
-  if (step < currentStep.value && step >= 1) {
-    currentStep.value = step
-  }
+async function setStep(step: number) {
+  if (step < 1 || step > totalSteps) return
+  currentStep.value = step
+  await nextTick()
+  const heading = formEl.value?.querySelector<HTMLElement>('[data-step-heading]')
+  heading?.scrollIntoView?.({ block: 'start' })
+  heading?.focus({ preventScroll: true })
+}
+
+async function focusFirstInvalid() {
+  await nextTick()
+  const form = formEl.value
+  const target = form?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    ?? (fieldErrors.value.delivery_method ? form?.querySelector<HTMLElement>('input[name=delivery_method]') : null)
+    ?? (fieldErrors.value.payment_method ? form?.querySelector<HTMLElement>('input[name=payment_method]') : null)
+  target?.focus()
 }
 
 const selectedDeliveryMethod = computed(() =>
@@ -137,6 +153,7 @@ const selectedDeliveryMethod = computed(() =>
 
 const checkoutSubtotal = computed(() => createdOrder.value?.total_amount ?? cartStore.subtotal)
 const checkoutDelivery = computed(() => createdOrder.value?.delivery_fee ?? selectedDeliveryMethod.value?.price ?? '0.00')
+const deliveryDisplay = computed(() => selectedDeliveryMethod.value || createdOrder.value ? `K${checkoutDelivery.value}` : 'Chosen at step 2')
 const grandTotal = computed(() => createdOrder.value?.grand_total ?? ((Number(cartStore.subtotal) || 0) + (Number(selectedDeliveryMethod.value?.price) || 0)).toFixed(2))
 
 const isMobileMoney = computed(() =>
@@ -155,18 +172,16 @@ function validateStep(step: number): boolean {
   const errors: Record<string, string> = {}
   const data = form.value
   if (step === 1) {
-    if (!data.first_name.trim()) errors.first_name = 'Enter your first name.'
-    else if (!isValidName(data.first_name)) errors.first_name = 'Enter a valid first name (at least 2 letters).'
-    if (!data.last_name.trim()) errors.last_name = 'Enter your last name.'
-    else if (!isValidName(data.last_name)) errors.last_name = 'Enter a valid last name (at least 2 letters).'
-    if (!isEmail(data.email)) errors.email = 'Enter a valid email address.'
     if (!isZambianPhone(data.phone)) errors.phone = 'Enter a Zambian number, for example 0971234567 or +260971234567.'
-  } else if (step === 2) {
+    if (data.for_someone_else) {
+      if (!data.recipient_name.trim()) errors.recipient_name = "Enter the recipient's name."
+      else if (!isValidName(data.recipient_name)) errors.recipient_name = 'Enter a valid name (at least 2 letters).'
+    }
     if (!data.province) errors.province = 'Select a province.'
     if (!data.town || !towns.value.some(t => t.id === data.town)) errors.town = 'Select a town in this province.'
     if (!data.street_address.trim()) errors.street_address = 'Enter a street address or landmark.'
     else if (!isValidStreetAddress(data.street_address)) errors.street_address = 'Enter a complete street address or landmark (at least 4 characters).'
-  } else if (step === 3) {
+  } else if (step === 2) {
     if (!deliveryMethods.value.some(m => m.id === data.delivery_method)) errors.delivery_method = 'Select a delivery method.'
   } else {
     if (!paymentMethods.some(m => m.value === data.payment_method)) errors.payment_method = 'Select a payment method.'
@@ -177,11 +192,11 @@ function validateStep(step: number): boolean {
 }
 
 function nextStep() {
-  if (currentStep.value === 2 && townsLoading.value) { townsError.value = 'Please wait for towns to load.'; return }
-  if (currentStep.value < totalSteps && validateStep(currentStep.value)) {
-    error.value = ''
-    currentStep.value++
-  }
+  if (currentStep.value === 1 && townsLoading.value) { townsError.value = 'Please wait for towns to load.'; return }
+  if (currentStep.value >= totalSteps) return
+  if (!validateStep(currentStep.value)) { void focusFirstInvalid(); return }
+  error.value = ''
+  void setStep(currentStep.value + 1)
 }
 for (const key of Object.keys(form.value) as Array<keyof typeof form.value>) {
   watch(() => form.value[key], () => {
@@ -191,7 +206,7 @@ for (const key of Object.keys(form.value) as Array<keyof typeof form.value>) {
 }
 
 function prevStep() {
-  if (currentStep.value > 1) currentStep.value--
+  void setStep(currentStep.value - 1)
 }
 
 async function handleProvinceChange(provinceId: string) {
@@ -262,8 +277,7 @@ async function saveAddress() {
   if (addressSaving.value || townsLoading.value) return
   addressNotice.value = ''
   addressError.value = ''
-  if (!validateStep(2)) return
-  if (!isZambianPhone(form.value.phone)) { addressError.value = 'Enter a valid delivery phone number in Your Details first.'; return }
+  if (!validateStep(1)) { void focusFirstInvalid(); return }
   const details = { province: form.value.province, town: form.value.town, street_address: form.value.street_address.trim(), phone: form.value.phone.trim() }
   const matches = (address: Address) => address.province === details.province && address.town === details.town && address.street_address.trim() === details.street_address && address.phone === details.phone
   addressSaving.value = true
@@ -285,7 +299,7 @@ async function handleSubmit() {
   if (checkoutCartLoading.value || cartStore.loading) { error.value = 'Your cart is still loading. Please wait.'; return }
   if (cartStore.error) { error.value = 'Your cart could not be loaded. Please retry before placing your order.'; return }
   if (!cartStore.items.length) { error.value = 'Your cart is empty. Add a product before placing an order.'; return }
-  if (!validateStep(4)) return
+  if (!validateStep(3)) { void focusFirstInvalid(); return }
   if (!form.value.payment_method) {
     error.value = 'Please select a payment method to continue'
     return
@@ -316,7 +330,8 @@ async function handleSubmit() {
       payment_method: form.value.payment_method,
       street_address: form.value.street_address,
       phone: form.value.phone,
-      notes: form.value.notes || undefined
+      notes: form.value.notes || undefined,
+      recipient_name: form.value.for_someone_else ? form.value.recipient_name.trim() : undefined
     })
 
     createdOrderId.value = order.id
@@ -403,9 +418,6 @@ async function loadDeliveryMethods() {
 
 onMounted(async () => {
   if (userStore.user) {
-    form.value.first_name = userStore.user.first_name || ''
-    form.value.last_name = userStore.user.last_name || ''
-    form.value.email = userStore.user.email || ''
     form.value.phone = userStore.user.phone || '260'
   }
   await Promise.all([
@@ -463,7 +475,7 @@ onMounted(async () => {
           <XCircle class="w-12 h-12 text-red-500 mx-auto" />
           <h2 class="font-heading text-xl font-semibold text-dark">Payment Failed</h2>
           <p class="text-sm text-muted">{{ paymentMessage }}</p>
-          <BaseButton variant="secondary" @click="paymentStatus = 'idle'; currentStep = 4">
+          <BaseButton variant="secondary" @click="paymentStatus = 'idle'; currentStep = 3">
             Check or retry payment
           </BaseButton>
           <button type="button" class="block mx-auto text-sm underline text-dark" @click="viewOrder">View order status</button>
@@ -518,7 +530,7 @@ onMounted(async () => {
             </ul>
             <div class="border-t border-primary/20 pt-2.5 space-y-1 text-sm">
               <div class="flex justify-between"><span class="text-muted">Subtotal</span><span class="tabular-nums">K{{ checkoutSubtotal }}</span></div>
-              <div class="flex justify-between"><span class="text-muted">Delivery</span><span class="tabular-nums">K{{ checkoutDelivery }}</span></div>
+              <div class="flex justify-between"><span class="text-muted">Delivery</span><span class="tabular-nums">{{ deliveryDisplay }}</span></div>
               <div class="flex justify-between font-semibold text-dark pt-1"><span>Total</span><span class="tabular-nums">K{{ grandTotal }}</span></div>
             </div>
           </div>
@@ -530,14 +542,14 @@ onMounted(async () => {
             <span class="text-xs text-muted">Step {{ currentStep }} of {{ totalSteps }}</span>
             <span class="text-sm font-medium text-dark">{{ stepTitle }}</span>
           </div>
-          <ol class="grid grid-cols-4 gap-2">
+          <ol class="grid grid-cols-3 gap-2">
             <li v-for="(label, idx) in stepLabels" :key="label">
               <button
                 type="button"
                 class="w-full text-left group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold rounded"
                 :disabled="idx + 1 >= currentStep"
                 :aria-current="idx + 1 === currentStep ? 'step' : undefined"
-                @click="goToStep(idx + 1)"
+                @click="setStep(idx + 1)"
               >
                 <span
                   class="block h-1.5 w-full rounded-full transition-colors"
@@ -554,49 +566,39 @@ onMounted(async () => {
           </ol>
         </nav>
 
-    <form novalidate @submit.prevent="currentStep === totalSteps ? handleSubmit() : nextStep()">
-      <!-- Step 1: Customer Details -->
+    <form ref="formEl" novalidate @submit.prevent="currentStep === totalSteps ? handleSubmit() : nextStep()">
+      <!-- Step 1: Delivery details -->
       <div v-if="currentStep === 1" class="space-y-4">
-        <h2 class="font-heading text-xl font-semibold text-dark mb-4">Your Details</h2>
-        <div class="grid grid-cols-2 gap-3">
-          <BaseInput
-            v-model="form.first_name"
-            label="First Name"
-            required
-            id="first_name"
-          :error="fieldErrors.first_name"
-          />
-          <BaseInput
-            v-model="form.last_name"
-            label="Last Name"
-            required
-            id="last_name"
-          :error="fieldErrors.last_name"
-          />
-        </div>
-        <BaseInput
-          v-model="form.email"
-          label="Email"
-          type="email"
-          required
-          id="email"
-          :error="fieldErrors.email"
-        />
+        <h2 data-step-heading tabindex="-1" class="font-heading text-xl font-semibold text-dark mb-4 scroll-mt-24 focus:outline-none">Delivery details</h2>
+        <p v-if="accountName" class="text-sm text-muted">Ordering as <span class="font-medium text-dark break-words">{{ accountName }}</span></p>
         <BaseInput
           v-model="form.phone"
-          label="Phone Number"
+          label="Delivery phone number"
           type="tel"
+          inputmode="tel"
+          autocomplete="tel"
           required
           id="phone"
           :error="fieldErrors.phone"
+          hint="A Zambian number we can reach for delivery updates."
           placeholder="260xxxxxxxxx"
         />
-        <p class="text-xs text-muted -mt-2">Enter a Zambian number for delivery updates.</p>
-      </div>
-
-      <!-- Step 2: Delivery Location -->
-      <div v-if="currentStep === 2" class="space-y-4">
-        <h2 class="font-heading text-xl font-semibold text-dark mb-4">Delivery Location</h2>
+        <label for="for_someone_else" class="flex min-h-11 items-center gap-3 text-sm text-dark cursor-pointer">
+          <input id="for_someone_else" v-model="form.for_someone_else" type="checkbox" class="h-5 w-5 shrink-0 rounded accent-gold" />
+          This order is for someone else
+        </label>
+        <BaseInput
+          v-if="form.for_someone_else"
+          v-model="form.recipient_name"
+          label="Recipient's name"
+          autocomplete="off"
+          required
+          id="recipient_name"
+          maxlength="100"
+          :error="fieldErrors.recipient_name"
+          hint="We'll show this name on the order so we know who it is for."
+        />
+        <div class="border-t border-primary/20 pt-4" />
 
         <p v-if="addressLoading" role="status" class="text-sm text-muted">Loading saved addresses…</p>
         <div v-if="addressError" role="alert" class="rounded-xl bg-red-50 p-4 text-sm text-red-700"><p>{{ addressError }}</p><button v-if="!addressSaving" type="button" class="mt-2 min-h-11 font-medium underline" @click="loadSavedAddresses">Reload saved addresses</button></div>
@@ -673,8 +675,8 @@ onMounted(async () => {
       </div>
 
       <!-- Step 3: Delivery Method -->
-      <div v-if="currentStep === 3" class="space-y-4">
-        <h2 class="font-heading text-xl font-semibold text-dark mb-4">Delivery Method</h2>
+      <div v-if="currentStep === 2" class="space-y-4">
+        <h2 data-step-heading tabindex="-1" class="font-heading text-xl font-semibold text-dark mb-4 scroll-mt-24 focus:outline-none">Delivery method</h2>
         <p v-if="deliveryLoading" role="status" class="text-sm text-muted">Loading delivery methods…</p>
         <div v-else-if="deliveryError" role="alert" class="rounded-xl bg-red-50 p-4 text-sm text-red-700">
           <p>{{ deliveryError }}</p><button type="button" class="mt-2 underline" @click="loadDeliveryMethods">Try again</button>
@@ -718,8 +720,8 @@ onMounted(async () => {
       </div>
 
       <!-- Step 4: Payment -->
-      <div v-if="currentStep === 4" class="space-y-4">
-        <h2 class="font-heading text-xl font-semibold text-dark mb-4">Payment</h2>
+      <div v-if="currentStep === 3" class="space-y-4">
+        <h2 data-step-heading tabindex="-1" class="font-heading text-xl font-semibold text-dark mb-4 scroll-mt-24 focus:outline-none">Review &amp; Pay</h2>
         <p class="text-sm text-muted mb-4">Choose how you'd like to pay. You'll be prompted to complete payment after placing your order.</p>
         <div class="space-y-3">
           <label
@@ -773,25 +775,19 @@ onMounted(async () => {
         <div class="rounded-[16px] border border-primary/50 bg-white p-4 text-sm space-y-3">
           <h3 class="font-semibold text-dark">Delivery details</h3>
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <p class="text-xs text-muted">Contact</p>
-              <p class="text-dark">{{ form.first_name }} {{ form.last_name }} · {{ form.phone }}</p>
-            </div>
-            <button type="button" class="text-xs font-medium text-gold underline underline-offset-2 shrink-0" @click="currentStep = 1">Edit</button>
-          </div>
-          <div class="flex items-start justify-between gap-3 border-t border-primary/15 pt-2.5">
-            <div class="min-w-0">
-              <p class="text-xs text-muted">Address</p>
+            <div class="min-w-0 break-words">
+              <p class="text-xs text-muted">Deliver to</p>
+              <p class="text-dark">{{ form.phone }}<template v-if="form.for_someone_else && form.recipient_name.trim()"> · For: {{ form.recipient_name.trim() }}</template></p>
               <p class="text-dark">{{ form.street_address }}, {{ towns.find(t => t.id === form.town)?.name }}, {{ provinces.find(p => p.id === form.province)?.name }}</p>
             </div>
-            <button type="button" class="text-xs font-medium text-gold underline underline-offset-2 shrink-0" @click="currentStep = 2">Edit</button>
+            <button type="button" class="min-h-11 px-2 -my-2 text-xs font-medium text-gold underline underline-offset-2 shrink-0" @click="setStep(1)">Edit</button>
           </div>
           <div class="flex items-start justify-between gap-3 border-t border-primary/15 pt-2.5">
             <div class="min-w-0">
               <p class="text-xs text-muted">Delivery method</p>
               <p class="text-dark">{{ selectedDeliveryMethod?.name }}</p>
             </div>
-            <button type="button" class="text-xs font-medium text-gold underline underline-offset-2 shrink-0" @click="currentStep = 3">Edit</button>
+            <button type="button" class="min-h-11 px-2 -my-2 text-xs font-medium text-gold underline underline-offset-2 shrink-0" @click="setStep(2)">Edit</button>
           </div>
         </div>
 
@@ -866,7 +862,7 @@ onMounted(async () => {
             </div>
             <div class="flex justify-between">
               <span class="text-muted">Delivery</span>
-              <span class="font-medium text-dark tabular-nums">{{ selectedDeliveryMethod || createdOrder ? `K${checkoutDelivery}` : 'Calculated at step 3' }}</span>
+              <span class="font-medium text-dark tabular-nums">{{ deliveryDisplay }}</span>
             </div>
             <div class="flex justify-between text-base font-semibold pt-2 border-t border-primary/20">
               <span class="text-dark">Total</span>
