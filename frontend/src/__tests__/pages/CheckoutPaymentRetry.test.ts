@@ -172,4 +172,60 @@ describe('checkout payment retry', () => {
     expect((wrapper.get('input[name=retry_payment_method][value=airtel_money]').element as HTMLInputElement).checked).toBe(true)
     wrapper.unmount()
   })
+
+  it('shows a definite failure, not "unknown", when the server rejects the payment request', async () => {
+    vi.mocked(paymentService.initiatePayment).mockRejectedValueOnce({ response: { status: 400, data: { detail: 'Order is not awaiting payment.' } } })
+    const wrapper = await reachPaymentAndSubmit()
+    expect(wrapper.text()).toContain('Payment not completed')
+    expect(wrapper.text()).toContain('Order is not awaiting payment.')
+    expect(wrapper.text()).toContain('No payment prompt was sent')
+    expect(wrapper.text()).not.toContain("We couldn't confirm your payment")
+    expect(wrapper.text()).not.toContain('Send prompt again')
+    expect(button(wrapper, 'View order')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('keeps the retry form when the server rejects the number without a reason', async () => {
+    vi.mocked(paymentService.initiatePayment).mockRejectedValueOnce({ response: { status: 400, data: { phone: ['Invalid'] } } })
+    const wrapper = await reachPaymentAndSubmit()
+    expect(wrapper.text()).toContain('Payment not completed')
+    expect(wrapper.text()).toContain('Send prompt again')
+    wrapper.unmount()
+  })
+
+  function restoreAttempt() {
+    const user = useUserStore()
+    user.user = { id: 'user-1', email: 'ada@example.com', first_name: 'Ada', last_name: 'Banda', phone: '260971234567', role: 'customer', is_staff: false }
+    sessionStorage.setItem('bynzuri_checkout_attempt', JSON.stringify({ key: 'k1', orderId: 'o1', userId: 'user-1' }))
+  }
+
+  it('returns to a normal checkout when the restored order was cancelled', async () => {
+    restoreAttempt()
+    vi.mocked(orderService.getOrder).mockResolvedValue({ ...order, status: 'cancelled' })
+    const fetchCart = vi.spyOn(useCartStore(), 'fetchCart').mockResolvedValue()
+    const wrapper = mountCheckout()
+    await flushPromises()
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(paymentService.getPaymentStatus).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('bynzuri_checkout_attempt')).toBeNull()
+    expect(fetchCart).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('previous order was cancelled')
+    expect(wrapper.find('#phone').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('goes to the order page without touching the cart when the restored order is already paid', async () => {
+    restoreAttempt()
+    vi.mocked(orderService.getOrder).mockResolvedValue({ ...order, status: 'paid' })
+    const cart = useCartStore()
+    const clearCart = vi.spyOn(cart, 'clearCart')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: CheckoutPage }, { path: '/order/confirmation/:id', component: { template: '<div />' } }] })
+    const wrapper = mount(CheckoutPage, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/order/confirmation/o1')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(clearCart).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('bynzuri_checkout_attempt')).toBeNull()
+    wrapper.unmount()
+  })
 })

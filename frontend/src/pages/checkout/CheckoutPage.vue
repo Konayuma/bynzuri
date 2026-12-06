@@ -34,6 +34,7 @@ const createdOrderId = ref<string | null>(null)
 const createdOrder = ref<Order | null>(null)
 const checkoutCartLoading = ref(true)
 const orderLoadError = ref('')
+const previousOrderNotice = ref('')
 let checkoutKey = ''
 let paymentRun = 0
 try {
@@ -345,8 +346,20 @@ async function runPayment(orderId: string, method: string, phone: string) {
     const finalPayment = payment.status === 'success' || payment.status === 'failed' ? payment : await paymentService.pollPaymentStatus(orderId)
     if (run !== paymentRun) return
     applyFinalPayment(finalPayment, orderId)
-  } catch {
-    if (run === paymentRun) showPaymentUnknown()
+  } catch (e: unknown) {
+    if (run !== paymentRun) return
+    // A 4xx (or "not configured" 503) is a definite answer: no prompt was sent.
+    const response = (e as { response?: { status?: number; data?: { detail?: unknown } } }).response
+    if (response?.status && (response.status < 500 || response.status === 503)) {
+      const detail = typeof response.data?.detail === 'string' ? response.data.detail : ''
+      paymentStatus.value = 'failed'
+      canRetryPayment.value = !detail
+      paymentMessage.value = detail
+        ? `${detail} No payment prompt was sent.`
+        : 'The payment request was not accepted and no prompt was sent. Check the number and network, then send it again.'
+    } else {
+      showPaymentUnknown()
+    }
   } finally {
     if (run === paymentRun) paymentBusy.value = false
   }
@@ -494,7 +507,24 @@ onMounted(async () => {
     loadDeliveryMethods(),
   ])
 
-  if (createdOrderId.value && createdOrder.value) void resumePayment()
+  if (createdOrderId.value && createdOrder.value) {
+    const restoredId = createdOrderId.value
+    if (createdOrder.value.status === 'awaiting_payment') {
+      void resumePayment()
+    } else if (createdOrder.value.status === 'cancelled') {
+      // The unpaid order is gone; start a normal checkout from the current cart.
+      clearCheckoutAttempt()
+      createdOrderId.value = null
+      createdOrder.value = null
+      previousOrderNotice.value = 'Your previous order was cancelled before it was paid, so nothing was charged. You can check out again below.'
+      checkoutCartLoading.value = true
+      try { await cartStore.fetchCart() } finally { checkoutCartLoading.value = false }
+    } else {
+      clearCheckoutAttempt()
+      router.replace(`/order/confirmation/${restoredId}`)
+      return
+    }
+  }
 
   if (userStore.isAuthenticated) {
     await loadSavedAddresses()
@@ -525,6 +555,7 @@ onMounted(async () => {
       You have an order awaiting payment. Check its status before starting another payment.
       <button type="button" class="block mt-2 underline" @click="viewOrder">View order status</button>
     </div>
+    <div v-if="previousOrderNotice" role="status" class="mb-5 rounded-xl border border-primary/40 bg-white p-4 text-sm text-dark">{{ previousOrderNotice }}</div>
     <div v-if="checkoutCartLoading" role="status" class="mb-4 text-sm text-muted">Loading your order summary…</div>
     <div v-else-if="orderLoadError" role="alert" class="mb-4 text-sm text-red-700">{{ orderLoadError }}</div>
     <div v-else-if="!createdOrderId && cartStore.error" role="alert" class="mb-4 text-sm text-red-700">
@@ -712,7 +743,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Step 3: Delivery Method -->
+      <!-- Step 2: Delivery method -->
       <div v-if="currentStep === 2" class="space-y-4">
         <h2 data-step-heading tabindex="-1" class="font-heading text-xl font-semibold text-dark mb-4 scroll-mt-24 focus:outline-none">Delivery method</h2>
         <p v-if="deliveryLoading" role="status" class="text-sm text-muted">Loading delivery methods…</p>
@@ -757,7 +788,7 @@ onMounted(async () => {
         <p v-if="fieldErrors.delivery_method" role="alert" class="text-sm text-red-700">{{ fieldErrors.delivery_method }}</p>
       </div>
 
-      <!-- Step 4: Payment -->
+      <!-- Step 3: Review & Pay -->
       <div v-if="currentStep === 3" class="space-y-4">
         <h2 data-step-heading tabindex="-1" class="font-heading text-xl font-semibold text-dark mb-4 scroll-mt-24 focus:outline-none">Review &amp; Pay</h2>
         <p class="text-sm text-muted mb-4">Choose how you'd like to pay. You'll be prompted to complete payment after placing your order.</p>
