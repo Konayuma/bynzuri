@@ -9,11 +9,12 @@ import { paymentService } from '@/services/payment.service'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseSelect from '@/components/base/BaseSelect.vue'
-import { ChevronLeft, ChevronRight, ChevronDown, MapPin, Loader2, CheckCircle2, XCircle, Smartphone, ShoppingBag } from '@lucide/vue'
+import PaymentOverlay from '@/components/checkout/PaymentOverlay.vue'
+import { ChevronLeft, ChevronRight, ChevronDown, MapPin, Smartphone, ShoppingBag } from '@lucide/vue'
 import type { Province, Town, DeliveryMethod, Address, Order } from '@/types'
+import type { Payment } from '@/services/payment.service'
 import { isValidName, isValidStreetAddress, isZambianPhone, isZambianMobileMoneyPhone, normalizeZambianPhone } from '@/utils/formValidation'
 import { signatureImage } from '@/utils/productImage'
-import { useDialogFocus } from '@/composables/useDialogFocus'
 
 const router = useRouter()
 const cartStore = useCartStore()
@@ -24,15 +25,10 @@ const error = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 
 const paymentStatus = ref<'idle' | 'processing' | 'success' | 'failed' | 'unknown'>('idle')
-const paymentOverlay = ref<HTMLElement | null>(null)
-useDialogFocus(() => paymentStatus.value !== 'idle', paymentOverlay, () => {})
-watch(paymentStatus, async (state, previous) => {
-  if (state !== 'idle' && previous !== 'idle') {
-    await nextTick()
-    paymentOverlay.value?.focus()
-  }
-})
 const paymentMessage = ref('')
+const paymentBusy = ref(false)
+const canRetryPayment = ref(false)
+const paymentAttempt = ref({ method: '', phone: '' })
 const pendingKey = 'bynzuri_checkout_attempt'
 const createdOrderId = ref<string | null>(null)
 const createdOrder = ref<Order | null>(null)
@@ -57,6 +53,7 @@ function saveCheckoutAttempt(orderId: string | null = null) {
 function clearCheckoutAttempt() { try { sessionStorage.removeItem(pendingKey) } catch { /* Storage is unavailable. */ } checkoutKey = '' }
 function viewOrder() {
   paymentRun++
+  paymentBusy.value = false
   if (createdOrderId.value) {
     clearCheckoutAttempt()
     cartStore.clearCart()
@@ -293,6 +290,111 @@ async function saveAddress() {
   } finally { addressSaving.value = false }
 }
 
+const mobileMoneyMethods = ['mtn_momo', 'airtel_money']
+const networkLabel = (method: string) => method === 'airtel_money' ? 'Airtel' : 'MTN'
+
+function showPaymentFailed(payment?: Payment) {
+  paymentStatus.value = 'failed'
+  if (payment?.failure_reason === 'provider_access_denied') {
+    canRetryPayment.value = false
+    paymentMessage.value = 'The payment provider could not authorize this request. No payment prompt was sent. Please contact the store; your order remains unpaid.'
+  } else {
+    canRetryPayment.value = true
+    paymentMessage.value = payment
+      ? "The payment didn't go through. Send the prompt again, or change the number or network first."
+      : 'No payment prompt has been sent for this order yet. Confirm your number and send it now.'
+  }
+}
+
+function applyFinalPayment(payment: Payment, orderId: string) {
+  if (payment.status === 'success') {
+    paymentStatus.value = 'success'
+    paymentMessage.value = 'Payment successful! Redirecting...'
+    cartStore.clearCart()
+    clearCheckoutAttempt()
+    setTimeout(() => { router.push(`/order/confirmation/${orderId}`) }, 2000)
+  } else if (payment.status === 'failed') {
+    showPaymentFailed(payment)
+  } else {
+    showPaymentUnknown()
+  }
+}
+
+function showPaymentUnknown() {
+  paymentStatus.value = 'unknown'
+  canRetryPayment.value = false
+  paymentMessage.value = "We can't tell yet whether the payment went through. If you approved the prompt on your phone, wait a moment and check again. Please don't pay twice."
+}
+
+function showAwaitingPrompt() {
+  paymentStatus.value = 'processing'
+  paymentMessage.value = `Check ${paymentAttempt.value.phone} for the ${networkLabel(paymentAttempt.value.method)} prompt and enter your PIN.`
+}
+
+async function runPayment(orderId: string, method: string, phone: string) {
+  const run = ++paymentRun
+  paymentBusy.value = true
+  paymentAttempt.value = { method, phone }
+  paymentStatus.value = 'processing'
+  paymentMessage.value = 'Sending your payment request. Please wait.'
+  try {
+    const payment = await paymentService.initiatePayment(orderId, method, normalizeZambianPhone(phone))
+    if (run !== paymentRun) return
+    if (payment.status === 'processing') showAwaitingPrompt()
+    else if (payment.status === 'pending') paymentMessage.value = 'Checking whether the payment request reached your provider. Please do not submit another payment.'
+    const finalPayment = payment.status === 'success' || payment.status === 'failed' ? payment : await paymentService.pollPaymentStatus(orderId)
+    if (run !== paymentRun) return
+    applyFinalPayment(finalPayment, orderId)
+  } catch {
+    if (run === paymentRun) showPaymentUnknown()
+  } finally {
+    if (run === paymentRun) paymentBusy.value = false
+  }
+}
+
+async function retryPayment(payload: { method: string; phone: string }) {
+  if (paymentBusy.value || !createdOrderId.value || !canRetryPayment.value) return
+  if (!mobileMoneyMethods.includes(payload.method) || !isZambianMobileMoneyPhone(payload.phone)) return
+  await runPayment(createdOrderId.value, payload.method, payload.phone)
+}
+
+async function recheckPayment() {
+  const orderId = createdOrderId.value
+  if (paymentBusy.value || !orderId) return
+  const run = ++paymentRun
+  paymentBusy.value = true
+  try {
+    const payment = await paymentService.getPaymentStatus(orderId)
+    if (run !== paymentRun) return
+    paymentAttempt.value = {
+      method: mobileMoneyMethods.includes(payment.method) ? payment.method : paymentAttempt.value.method,
+      phone: payment.phone || paymentAttempt.value.phone,
+    }
+    if (payment.status === 'success' || payment.status === 'failed') { applyFinalPayment(payment, orderId); return }
+    showAwaitingPrompt()
+    const finalPayment = await paymentService.pollPaymentStatus(orderId)
+    if (run !== paymentRun) return
+    applyFinalPayment(finalPayment, orderId)
+  } catch (e: unknown) {
+    if (run !== paymentRun) return
+    if ((e as { response?: { status?: number } }).response?.status === 404) showPaymentFailed()
+    else showPaymentUnknown()
+  } finally {
+    if (run === paymentRun) paymentBusy.value = false
+  }
+}
+
+async function resumePayment() {
+  const method = createdOrder.value?.payment_method ?? ''
+  paymentAttempt.value = {
+    method: mobileMoneyMethods.includes(method) ? method : 'mtn_momo',
+    phone: isZambianPhone(form.value.phone) ? form.value.phone : '',
+  }
+  paymentStatus.value = 'processing'
+  paymentMessage.value = 'Checking your payment…'
+  await recheckPayment()
+}
+
 async function handleSubmit() {
   if (loading.value) return
   if (createdOrderId.value) { viewOrder(); return }
@@ -338,47 +440,7 @@ async function handleSubmit() {
     createdOrder.value = order as Order
     saveCheckoutAttempt(order.id)
     if (isMobileMoney.value) {
-      const run = ++paymentRun
-      paymentStatus.value = 'processing'
-      paymentMessage.value = 'Sending your payment request. Please wait.'
-
-      try {
-        const payment = await paymentService.initiatePayment(
-          order.id,
-          form.value.payment_method,
-          normalizeZambianPhone(form.value.payment_phone)
-        )
-
-        if (run !== paymentRun) return
-        if (payment.status === 'failed') {
-          paymentStatus.value = 'failed'
-          paymentMessage.value = payment.failure_reason === 'provider_access_denied'
-            ? 'The payment provider could not authorize this request. No payment prompt was sent. Please contact the store; your order remains unpaid.'
-            : 'The payment request was declined. Check the order status before trying again.'
-          return
-        }
-
-        paymentMessage.value = payment.status === 'processing' ? `Check ${form.value.payment_phone} for a payment prompt and enter your PIN to authorize it.` : 'Checking whether the payment request reached your provider. Please do not submit another payment.'
-        const finalPayment = payment.status === 'success' ? payment : await paymentService.pollPaymentStatus(order.id)
-
-        if (run !== paymentRun) return
-        if (finalPayment.status === 'success') {
-          paymentStatus.value = 'success'
-          paymentMessage.value = 'Payment successful! Redirecting...'
-          cartStore.clearCart()
-          clearCheckoutAttempt()
-          setTimeout(() => {
-            router.push(`/order/confirmation/${order.id}`)
-          }, 2000)
-        } else {
-          paymentStatus.value = 'failed'
-          paymentMessage.value = 'Payment was not completed. Please try again.'
-        }
-      } catch {
-        if (run !== paymentRun) return
-        paymentStatus.value = 'unknown'
-        paymentMessage.value = 'We could not confirm whether the request reached your phone. Check the order status before making another payment.'
-      }
+      await runPayment(order.id, form.value.payment_method, form.value.payment_phone)
     } else {
       clearCheckoutAttempt()
       cartStore.clearCart()
@@ -432,6 +494,8 @@ onMounted(async () => {
     loadDeliveryMethods(),
   ])
 
+  if (createdOrderId.value && createdOrder.value) void resumePayment()
+
   if (userStore.isAuthenticated) {
     await loadSavedAddresses()
     const defaultAddress = savedAddresses.value.find(address => address.is_default)
@@ -444,46 +508,20 @@ onMounted(async () => {
 
 <template>
   <div class="max-w-5xl mx-auto px-4 py-8">
-    <!-- Payment Processing Overlay -->
-    <div v-if="paymentStatus !== 'idle'" ref="paymentOverlay" tabindex="-1" role="dialog" aria-modal="true" aria-label="Payment status" class="fixed inset-0 bg-white/90 backdrop-blur-sm z-50 flex items-center justify-center">
-      <div class="text-center max-w-sm px-4">
-        <div role="status" aria-live="polite" class="sr-only">{{ paymentMessage }}</div>
-        <div v-if="paymentStatus === 'processing'" class="space-y-4">
-          <Loader2 class="w-12 h-12 text-gold animate-spin mx-auto" />
-          <h2 class="font-heading text-xl font-semibold text-dark">Processing Payment</h2>
-          <p class="text-sm text-muted">{{ paymentMessage }}</p>
-          <button v-if="createdOrderId" type="button" class="block mx-auto text-sm underline text-dark" @click="viewOrder">View order status</button>
-          <div class="flex items-center justify-center gap-2 text-xs text-muted">
-            <Smartphone class="w-4 h-4" />
-            <span>Check your phone for the payment prompt</span>
-          </div>
-        </div>
+    <PaymentOverlay
+      v-if="paymentStatus !== 'idle'"
+      :status="paymentStatus"
+      :message="paymentMessage"
+      :method="paymentAttempt.method"
+      :phone="paymentAttempt.phone"
+      :can-retry="canRetryPayment"
+      :busy="paymentBusy"
+      @retry="retryPayment"
+      @check="recheckPayment"
+      @view-order="viewOrder"
+    />
 
-        <div v-else-if="paymentStatus === 'success'" class="space-y-4">
-          <CheckCircle2 class="w-12 h-12 text-green-500 mx-auto" />
-          <h2 class="font-heading text-xl font-semibold text-dark">Payment Confirmed</h2>
-          <p class="text-sm text-muted">{{ paymentMessage }}</p>
-        </div>
-
-        <div v-else-if="paymentStatus === 'unknown'" class="space-y-4">
-          <h2 class="font-heading text-xl font-semibold text-dark">Payment status unknown</h2>
-          <p class="text-sm text-muted">{{ paymentMessage }}</p>
-          <BaseButton variant="secondary" @click="viewOrder">View order and check status</BaseButton>
-        </div>
-
-        <div v-else-if="paymentStatus === 'failed'" class="space-y-4">
-          <XCircle class="w-12 h-12 text-red-500 mx-auto" />
-          <h2 class="font-heading text-xl font-semibold text-dark">Payment Failed</h2>
-          <p class="text-sm text-muted">{{ paymentMessage }}</p>
-          <BaseButton variant="secondary" @click="paymentStatus = 'idle'; currentStep = 3">
-            Check or retry payment
-          </BaseButton>
-          <button type="button" class="block mx-auto text-sm underline text-dark" @click="viewOrder">View order status</button>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="createdOrderId && paymentStatus === 'idle'" class="mb-5 rounded-xl border border-primary/40 p-4 text-sm" role="status">
+    <div v-if="createdOrderId && paymentStatus === 'idle' && orderLoadError" class="mb-5 rounded-xl border border-primary/40 p-4 text-sm" role="status">
       You have an order awaiting payment. Check its status before starting another payment.
       <button type="button" class="block mt-2 underline" @click="viewOrder">View order status</button>
     </div>
