@@ -59,6 +59,10 @@ Set the API URL for every Pages environment you actually deploy; preview deploym
 - Open a Pages deep link such as `/product/growth-elixir` directly and on refresh. Check the browser network panel for HTTPS API requests and CORS errors.
 - Verify public catalog/search, admin login and roles, saved addresses, stock, checkout, and payment callbacks with test credentials before enabling live payments. Configure Lenco separately (`LENCO_API_KEY` and provider webhook settings); never put provider secrets in Pages.
 
+### Lenco IP whitelisting through a static-IP proxy
+
+Lenco's IP whitelist accepts single addresses only, and Render's shared outbound addresses are ranges. Set `LENCO_PROXY_URL` on the Render backend to the HTTP proxy URL of a static-IP proxy service (for example Fixie) and whitelist that service's fixed addresses in Lenco. Only Lenco requests use the proxy. The URL contains the proxy credentials, so treat it as a secret. Remove the variable and redeploy to send requests directly again. A proxy failure is treated as an uncertain payment.
+
 ### Optional Lenco relay on Neon
 
 The `functions/lenco-relay.mjs` function can route mobile-money initiation and status requests through Neon. It accepts only those two Lenco paths and requires a high-entropy `LENCO_RELAY_SECRET`. The existing Django backend remains responsible for authentication, order totals, payment state and webhook verification. It sends the Lenco API token to the relay over HTTPS; the relay does not store it.

@@ -222,6 +222,8 @@ LENCO_API_KEY = os.environ.get('LENCO_API_KEY', '')
 LENCO_API_BASE_URL = os.environ.get('LENCO_API_BASE_URL', 'https://api.lenco.co/access/v2')
 LENCO_RELAY_URL = os.environ.get('LENCO_RELAY_URL', '')
 LENCO_RELAY_SECRET = os.environ.get('LENCO_RELAY_SECRET', '')
+# Secret: contains the proxy credentials. Sends Lenco requests from the proxy's fixed IP addresses.
+LENCO_PROXY_URL = os.environ.get('LENCO_PROXY_URL', '').strip()
 
 
 # Transactional email: configure only on the backend/worker, never in the browser.
