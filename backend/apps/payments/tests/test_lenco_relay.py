@@ -39,3 +39,30 @@ def test_relay_requires_https():
     with patch('apps.payments.lenco.requests.request') as request:
         assert lenco_service.get_collection_status('ref')['uncertain'] is True
         request.assert_not_called()
+
+
+@override_settings(LENCO_API_KEY='provider-key', LENCO_RELAY_URL='', LENCO_PROXY_URL='http://user:pass@proxy.example:80')
+def test_proxy_routes_direct_lenco_requests():
+    response = Mock(status_code=200, ok=True)
+    response.json.return_value = {'status': True}
+    with patch('apps.payments.lenco.requests.request', return_value=response) as request:
+        lenco_service.get_collection_status('ref')
+    assert request.call_args.args[1] == 'https://api.lenco.co/access/v2/collections/status/ref'
+    assert request.call_args.kwargs['proxies'] == {
+        'http': 'http://user:pass@proxy.example:80', 'https': 'http://user:pass@proxy.example:80'}
+
+
+@override_settings(LENCO_API_KEY='provider-key', LENCO_RELAY_URL='', LENCO_PROXY_URL='')
+def test_no_proxy_by_default():
+    response = Mock(status_code=200, ok=True)
+    response.json.return_value = {'status': True}
+    with patch('apps.payments.lenco.requests.request', return_value=response) as request:
+        lenco_service.get_collection_status('ref')
+    assert 'proxies' not in request.call_args.kwargs
+
+
+@override_settings(LENCO_API_KEY='provider-key', LENCO_RELAY_URL='', LENCO_PROXY_URL='proxy.example:80')
+def test_malformed_proxy_url_sends_nothing():
+    with patch('apps.payments.lenco.requests.request') as request:
+        assert lenco_service.get_collection_status('ref')['uncertain'] is True
+        request.assert_not_called()

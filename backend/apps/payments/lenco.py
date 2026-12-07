@@ -21,6 +21,13 @@ class LencoService:
         if relay and (urlparse(relay).scheme != 'https' or not settings.LENCO_RELAY_SECRET):
             logger.error('Lenco relay configuration is incomplete or not HTTPS')
             return {'status': False, 'uncertain': True}
+        # Optional fixed-address proxy, for providers that only accept allowlisted IP addresses.
+        proxy = settings.LENCO_PROXY_URL
+        if proxy and urlparse(proxy).scheme not in ('http', 'https'):
+            logger.error('Lenco proxy configuration is not an HTTP(S) URL')
+            return {'status': False, 'uncertain': True}
+        if proxy:
+            kwargs['proxies'] = {'http': proxy, 'https': proxy}
         try:
             headers = {'Authorization': f'Bearer {settings.LENCO_API_KEY}', 'Content-Type': 'application/json',
                        'User-Agent': 'bynzurisite-backend/1.0'}
