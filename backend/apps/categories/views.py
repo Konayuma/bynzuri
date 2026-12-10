@@ -3,9 +3,11 @@ from django.db import models
 from django.db.models import Count
 from .models import Category
 from .serializers import CategorySerializer
+from config.cache_headers import CATEGORY_CACHE, PublicCacheMixin
 
 
-class CategoryViewSet(viewsets.ModelViewSet):
+class CategoryViewSet(PublicCacheMixin, viewsets.ModelViewSet):
+    public_cache = CATEGORY_CACHE
     queryset = Category.objects.annotate(
         product_count=Count('products', filter=models.Q(products__is_active=True))
     )

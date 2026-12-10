@@ -9,6 +9,7 @@ import BaseModal from '@/components/base/BaseModal.vue'
 import { productService } from '@/services/product.service'
 import type { Product, Category, ProductCreateData, PaginatedResponse, ProductImage } from '@/types'
 import { Plus, Pencil, Trash2, Upload, X, ImageIcon } from '@lucide/vue'
+import { thumbnailUrl } from '@/utils/productImage'
 
 const uiStore = useUIStore()
 const products = ref<Product[]>([])
@@ -411,7 +412,7 @@ onMounted(async () => {
                 :key="img.id"
                 class="relative group w-20 h-20 rounded-lg overflow-hidden border border-primary/40"
               >
-                <img :src="img.image" :alt="img.alt_text" class="w-full h-full object-cover" />
+                <img :src="thumbnailUrl(img)" :alt="img.alt_text" class="w-full h-full object-cover" />
                 <button
                   type="button"
                   class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"

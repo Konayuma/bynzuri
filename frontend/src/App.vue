@@ -8,6 +8,7 @@ import { useCartStore } from '@/stores/cart'
 import { useUIStore } from '@/stores/ui'
 import { sessionState, sessionUnavailable } from '@/services/session'
 import { hasSession } from '@/services/api'
+import { networkStatus } from '@/services/networkStatus'
 
 const CartDrawer = defineAsyncComponent(() => import('@/components/cart/CartDrawer.vue'))
 
@@ -22,6 +23,7 @@ const retryingSession = ref(false)
 const updateAvailable = ref(false)
 const routeError = ref(false)
 const navigating = ref(false)
+const slowLevel = networkStatus.level
 
 onErrorCaptured(() => {
   routeError.value = true
@@ -127,6 +129,10 @@ function handleToastAction() {
     <div v-if="navigating" role="status" aria-live="polite" class="fixed top-3 left-1/2 z-[70] -translate-x-1/2 rounded-full border border-primary/50 bg-white px-4 py-2 text-sm font-medium text-dark shadow-lg">
       Loading page…
     </div>
+    <div v-if="slowLevel && !navigating && !userStore.signingOut" role="status" aria-live="polite" class="slow-notice fixed top-3 left-1/2 z-[70] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-2xl border border-primary/50 bg-white px-4 py-2 text-center text-sm text-dark shadow-lg">
+      <span class="font-medium">Still working…</span>
+      {{ slowLevel === 2 ? 'This is taking longer than usual. Please keep this page open; the shop is still responding.' : 'Your connection seems slow.' }}
+    </div>
     <div v-if="userStore.signingOut" role="status" aria-live="polite" class="fixed top-3 left-1/2 z-[80] -translate-x-1/2 rounded-full border border-primary/50 bg-white px-4 py-2 text-sm font-medium text-dark shadow-lg">
       Signing out…
     </div>
@@ -224,6 +230,13 @@ function handleToastAction() {
     opacity: 1;
     transform: translateY(0);
   }
+}
+.slow-notice {
+  animation: slowNoticeIn 0.2s ease-out;
+}
+@keyframes slowNoticeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .toast-slide-enter-active,
 .toast-slide-leave-active {

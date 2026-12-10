@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios'
 import { sessionExpired, sessionUnavailable } from './session'
+import { trackSlowRequests } from './networkStatus'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api').replace(/\/+$/, '')
 declare const __PAGES_SESSION_PROXY__: boolean
@@ -86,3 +87,7 @@ api.interceptors.response.use(response => response, async error => {
 })
 
 export default api
+
+trackSlowRequests(publicApi)
+trackSlowRequests(sessionApi)
+trackSlowRequests(api)

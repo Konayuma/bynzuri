@@ -7,6 +7,7 @@ from django.db.models.functions import Round, Coalesce, Greatest
 from django.utils import timezone
 from .models import Product, ProductImage, StoreDiscount, SaleCampaign
 from .filters import ProductFilter
+from config.cache_headers import CATALOG_CACHE, PublicCacheMixin, apply_public_cache
 from .serializers import (
     ProductListSerializer, ProductDetailSerializer, ProductCreateSerializer,
     ProductImageSerializer, ProductImageCreateSerializer,
@@ -19,7 +20,8 @@ class SalePriceOrderingFilter(filters.OrderingFilter):
         return [('effective_price' if field == 'price' else '-effective_price' if field == '-price' else field) for field in ordering] if ordering else ordering
 
 
-class ProductViewSet(viewsets.ModelViewSet):
+class ProductViewSet(PublicCacheMixin, viewsets.ModelViewSet):
+    public_cache_actions = ('list', 'retrieve', 'best_sellers', 'new_arrivals')
     queryset = Product.objects.filter(is_active=True).select_related('category').prefetch_related('images')
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, SalePriceOrderingFilter]
     filterset_class = ProductFilter
@@ -103,6 +105,12 @@ class SaleCampaignView(views.APIView):
         return [permissions.IsAdminUser() if self.request.method == 'PUT' or self.request.query_params.get('admin') == '1' else permissions.AllowAny()]
 
     def get(self, request):
+        response = self._get(request)
+        if request.query_params.get('admin') == '1':
+            return response
+        return apply_public_cache(request, response, **CATALOG_CACHE)
+
+    def _get(self, request):
         campaign = SaleCampaign.objects.filter(pk=1).first()
         if not campaign or (request.query_params.get('admin') != '1' and (not campaign.enabled or not campaign.show_banner or campaign.ends_on < timezone.localdate())):
             return Response(None)
@@ -135,6 +143,8 @@ class ProductImageDeleteView(views.APIView):
     def delete(self, request, slug, image_id):
         product = get_object_or_404(Product, slug=slug)
         image = get_object_or_404(ProductImage, id=image_id, product=product)
+        from .signals import delete_variants
+        delete_variants(image.image.storage, image.variants)
         image.image.delete(save=False)
         image.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

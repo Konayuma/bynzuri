@@ -5,6 +5,7 @@ import ProductCard from '@/components/product/ProductCard.vue'
 import { useCartStore } from '@/stores/cart'
 import { useWishlistStore } from '@/stores/wishlist'
 import { useUIStore } from '@/stores/ui'
+import type { ProductImage } from '@/types'
 
 const pushMock = vi.fn()
 vi.mock('vue-router', () => ({
@@ -21,7 +22,7 @@ const mockProduct = {
   price: '149.99',
   stock: 20,
   is_in_stock: true,
-  images: [{ id: 'img-1', image: '/test.jpg', alt_text: 'Oil', is_primary: true }],
+  images: [{ id: 'img-1', image: '/test.jpg', alt_text: 'Oil', is_primary: true }] as ProductImage[],
   rating: 4.5,
   review_count: 10,
   created_at: '2026-01-01T00:00:00Z'
@@ -137,5 +138,31 @@ describe('ProductCard', () => {
     expect(useUIStore().toast?.message).toBe('Added to your wishlist.')
     await wrapper.get('button[aria-label="Remove from wishlist"]').trigger('click')
     expect(useUIStore().toast?.message).toBe('Removed from your wishlist.')
+  })
+
+  it('offers sized AVIF and WebP copies of uploaded images', () => {
+    const wrapper = createWrapper({
+      ...mockProduct,
+      images: [{
+        id: 'img-1', image: '/full.webp', alt_text: 'Oil', is_primary: true, width: 1200, height: 1600,
+        srcset: '/a-w320.webp 320w, /full.webp 1200w', srcset_avif: '/a-w320.avif 320w', thumbnail: '/a-w320.webp',
+      }],
+    })
+    expect(wrapper.find('source[type="image/avif"]').attributes('srcset')).toBe('/a-w320.avif 320w')
+    const img = wrapper.find('img')
+    expect(img.attributes('srcset')).toContain('/a-w320.webp 320w')
+    expect(img.attributes('sizes')).toContain('50vw')
+  })
+
+  it('drops sized copies when falling back to the packaged image', async () => {
+    const wrapper = createWrapper({
+      ...mockProduct,
+      slug: 'growth-elixir',
+      images: [{ id: 'img-1', image: '/full.webp', alt_text: 'Oil', is_primary: true, srcset: '/a.webp 320w', srcset_avif: '/a.avif 320w' }],
+    })
+    await wrapper.find('img').trigger('error')
+    expect(wrapper.find('source').exists()).toBe(false)
+    expect(wrapper.find('img').attributes('srcset')).toBeUndefined()
+    expect(wrapper.find('img').attributes('src')).toBe('/images/products/growthelixir.webp')
   })
 })

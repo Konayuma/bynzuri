@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search, X, ImageOff } from '@lucide/vue'
 import { productService } from '@/services/product.service'
-import { signatureImage } from '@/utils/productImage'
+import { signatureImage, thumbnailUrl } from '@/utils/productImage'
 import type { Product } from '@/types'
 
 const props = defineProps<{ modelValue: string; mobile?: boolean }>()
@@ -62,7 +62,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'ArrowUp' && results.value.length) { event.preventDefault(); activeIndex.value = Math.max(activeIndex.value - 1, -1) }
   if (event.key === 'Enter') { event.preventDefault(); if (open.value && activeIndex.value >= 0 && results.value[activeIndex.value]) choose(results.value[activeIndex.value]!); else submit() }
 }
-function productImage(product: Product) { return product.images?.find(image => image.is_primary)?.image || product.images?.[0]?.image || signatureImage(product.slug) }
+function productImage(product: Product) { return thumbnailUrl(product.images?.find(image => image.is_primary) ?? product.images?.[0]) || signatureImage(product.slug) }
 onMounted(() => { document.addEventListener('pointerdown', onOutside); if (props.mobile) nextTick(() => input.value?.focus()) })
 onBeforeUnmount(() => { clearTimeout(timer); requestId++; document.removeEventListener('pointerdown', onOutside) })
 </script>

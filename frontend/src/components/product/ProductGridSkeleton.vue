@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { networkStatus } from '@/services/networkStatus'
+
+const slowLevel = networkStatus.level
 withDefaults(defineProps<{ count?: number; message?: string; catalog?: boolean }>(), {
   count: 4,
   message: 'Loading products…',
@@ -7,7 +10,10 @@ withDefaults(defineProps<{ count?: number; message?: string; catalog?: boolean }
 
 <template>
   <div role="status" aria-live="polite" class="space-y-4">
-    <p class="text-sm text-muted">{{ message }}</p>
+    <p class="text-sm text-muted">
+      {{ message }}
+      <template v-if="slowLevel"> This is taking longer than usual on your connection, but products are still loading.</template>
+    </p>
     <div class="grid grid-cols-2 gap-4 md:grid-cols-3 sm:gap-6" :class="{ 'lg:grid-cols-4': !catalog }" aria-hidden="true">
       <div v-for="item in count" :key="item" class="space-y-3">
         <div class="aspect-[3/4] rounded-[20px] bg-primary/30 motion-safe:animate-pulse" />

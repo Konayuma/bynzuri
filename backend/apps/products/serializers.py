@@ -4,9 +4,46 @@ from .models import Product, ProductImage
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
+    width = serializers.SerializerMethodField()
+    height = serializers.SerializerMethodField()
+    srcset = serializers.SerializerMethodField()
+    srcset_avif = serializers.SerializerMethodField()
+    thumbnail = serializers.SerializerMethodField()
+
     class Meta:
         model = ProductImage
-        fields = ['id', 'image', 'alt_text', 'is_primary']
+        fields = ['id', 'image', 'alt_text', 'is_primary', 'width', 'height', 'srcset', 'srcset_avif', 'thumbnail']
+
+    def _url(self, obj, name):
+        url = obj.image.storage.url(name)
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request and url.startswith('/') else url
+
+    def _sources(self, obj, fmt):
+        files = (obj.variants or {}).get(fmt) or {}
+        sources = {int(width): self._url(obj, name) for width, name in files.items()}
+        if fmt == 'webp' and obj.image and obj.variants.get('width'):
+            sources[int(obj.variants['width'])] = self._url(obj, obj.image.name)
+        return sorted(sources.items())
+
+    def _srcset(self, obj, fmt):
+        return ', '.join(f'{url} {width}w' for width, url in self._sources(obj, fmt)) or None
+
+    def get_width(self, obj):
+        return (obj.variants or {}).get('width')
+
+    def get_height(self, obj):
+        return (obj.variants or {}).get('height')
+
+    def get_srcset(self, obj):
+        return self._srcset(obj, 'webp')
+
+    def get_srcset_avif(self, obj):
+        return self._srcset(obj, 'avif')
+
+    def get_thumbnail(self, obj):
+        sources = self._sources(obj, 'webp')
+        return sources[0][1] if sources else None
 
 
 class ProductListSerializer(serializers.ModelSerializer):

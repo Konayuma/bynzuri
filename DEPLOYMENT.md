@@ -11,6 +11,18 @@ This setup builds the Vue storefront on **Cloudflare Pages**, runs Django on **R
 1. Create a Neon project and copy its PostgreSQL connection string into a secure place. Use the pooled connection string with `sslmode=require` and retain any additional parameters Neon supplies. Choose a region close to the Render service.
 2. Create a Cloudflare R2 bucket, an R2 API token restricted to that bucket, and an HTTPS public custom domain (or an R2 public development URL for testing). Uploaded catalog images are public. `R2_PUBLIC_DOMAIN` is the hostname only, without `https://` or a trailing slash. Do not commit credentials.
 
+### Product images and caching
+
+Uploaded product images are stored as a WebP up to 1200px wide, plus 320px and 640px WebP and AVIF copies that cards and phones download instead. New R2 objects get `Cache-Control: public, max-age=31536000, immutable`; upload names are never reused, so this is safe. Images uploaded before this change have no smaller copies until you run this once in the Render shell (it skips images that already have them; `--force` rebuilds all):
+
+```
+python manage.py generate_image_variants
+```
+
+Objects already in R2 keep the cache headers they were uploaded with; the R2 public domain's Cloudflare cache settings still apply to them.
+
+Public catalogue responses (`/api/products/`, product detail, best sellers, new arrivals, the sale banner) send `Cache-Control: public, max-age=60, stale-while-revalidate=120`, and `/api/categories/` sends five minutes. Requests with an `Authorization` header, and all other API responses (account, cart, orders, payments, admin), are `private, no-store`. Browsing can show a price or stock level up to about three minutes old; the cart is never cached and order creation re-checks stock and price. Storefront static files follow `frontend/public/_headers`: fingerprinted `/assets/*` for a year, `/images/*` for a week.
+
 ## 2. Deploy the API on Render
 
 Connect the repository to Render and create a Blueprint from the root `render.yaml`. It creates a Python web service rooted at `backend`. Choose a suitable service plan. Render generates `DJANGO_SECRET_KEY`; supply these values when prompted:

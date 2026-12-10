@@ -5,7 +5,7 @@ import { useWishlistStore } from '@/stores/wishlist'
 import { useUIStore } from '@/stores/ui'
 import { Check, Heart, ShoppingBag } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { signatureImage } from '@/utils/productImage'
+import { PRODUCT_CARD_SIZES, signatureImage } from '@/utils/productImage'
 
 const props = defineProps<{
   product: Product
@@ -21,6 +21,8 @@ const wishlistStore = useWishlistStore()
 const imageFailed = ref(false)
 const fallbackFailed = ref(false)
 const imageLoading = ref(true)
+// Sized copies apply only while the uploaded image is shown, not the packaged fallback.
+const uploadedImage = computed(() => imageFailed.value ? undefined : props.product.images?.[0])
 const localProductImage = computed(() => !imageFailed.value && props.product.images?.[0]?.image || (!fallbackFailed.value && signatureImage(props.product.slug)) || undefined)
 watch(() => props.product, () => { imageFailed.value = false; fallbackFailed.value = false; imageLoading.value = true })
 onBeforeUnmount(() => { if (addedTimer) clearTimeout(addedTimer) })
@@ -66,17 +68,23 @@ function handleToggleWishlist(e: Event) {
     <div class="relative aspect-[3/4] rounded-[20px] overflow-hidden bg-primary/20 mb-2.5 sm:mb-3">
       <router-link :to="`/product/${product.slug}`" :aria-label="`View ${product.title}`" class="block w-full h-full focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-gold">
         <div v-if="localProductImage && imageLoading" class="absolute inset-0 bg-primary/30 motion-safe:animate-pulse pointer-events-none" aria-hidden="true" />
-        <img
-          v-if="localProductImage"
-          :src="localProductImage"
-          :alt="product.title"
-          class="relative w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out motion-safe:group-hover:scale-[1.03]"
-          :class="{ 'opacity-0': imageLoading, 'opacity-70': !imageLoading && !product.is_in_stock }"
-          loading="lazy"
-          decoding="async"
-          @load="imageLoading = false"
-          @error="handleImageError"
-        />
+        <picture v-if="localProductImage" class="contents">
+          <source v-if="uploadedImage?.srcset_avif" type="image/avif" :srcset="uploadedImage.srcset_avif" :sizes="PRODUCT_CARD_SIZES" />
+          <img
+            :src="localProductImage"
+            :srcset="uploadedImage?.srcset || undefined"
+            :sizes="uploadedImage?.srcset ? PRODUCT_CARD_SIZES : undefined"
+            :width="uploadedImage?.width || undefined"
+            :height="uploadedImage?.height || undefined"
+            :alt="product.title"
+            class="relative w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out motion-safe:group-hover:scale-[1.03]"
+            :class="{ 'opacity-0': imageLoading, 'opacity-70': !imageLoading && !product.is_in_stock }"
+            loading="lazy"
+            decoding="async"
+            @load="imageLoading = false"
+            @error="handleImageError"
+          />
+        </picture>
         <div v-else class="w-full h-full flex items-center justify-center text-muted">
           <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
         </div>

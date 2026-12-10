@@ -45,6 +45,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
+    'config.cache_headers.ApiCacheControlMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -195,6 +196,8 @@ if all(r2_values.values()):
             'default_acl': None,
             'querystring_auth': False,
             'file_overwrite': False,
+            # Upload names are never reused, so the CDN and browsers may keep them for a year.
+            'object_parameters': {'CacheControl': 'public, max-age=31536000, immutable'},
         },
     }
 

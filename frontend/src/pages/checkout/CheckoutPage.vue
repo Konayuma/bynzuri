@@ -14,7 +14,7 @@ import { ChevronLeft, ChevronRight, ChevronDown, MapPin, Smartphone, ShoppingBag
 import type { Province, Town, DeliveryMethod, Address, Order } from '@/types'
 import type { Payment } from '@/services/payment.service'
 import { isValidName, isValidStreetAddress, isZambianPhone, isZambianMobileMoneyPhone, normalizeZambianPhone } from '@/utils/formValidation'
-import { signatureImage } from '@/utils/productImage'
+import { signatureImage, thumbnailUrl } from '@/utils/productImage'
 
 const router = useRouter()
 const cartStore = useCartStore()
@@ -118,7 +118,7 @@ const summaryItems = computed(() => {
     title: item.product.title,
     quantity: item.quantity,
     lineTotal: (Number(item.product.sale_price ?? item.product.price) * item.quantity).toFixed(2),
-    image: item.product.images?.[0]?.image ?? signatureImage(item.product.slug) ?? '',
+    image: thumbnailUrl(item.product.images?.[0]) ?? signatureImage(item.product.slug) ?? '',
   }))
 })
 

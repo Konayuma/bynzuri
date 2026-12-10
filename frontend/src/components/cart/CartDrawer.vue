@@ -8,7 +8,7 @@ import { Minus, Plus, Trash2 } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import { reactive } from 'vue'
 import { productService } from '@/services/product.service'
-import { signatureImage } from '@/utils/productImage'
+import { signatureImage, thumbnailUrl } from '@/utils/productImage'
 import type { CartItem } from '@/types'
 
 const props = defineProps<{
@@ -27,7 +27,7 @@ const imageOverrides = reactive<Record<string, string>>({})
 const imageRetries = new Set<string>()
 
 function cartImage(item: CartItem) {
-  return imageOverrides[item.id] ?? item.product.images?.[0]?.image ?? signatureImage(item.product.slug) ?? ''
+  return imageOverrides[item.id] ?? thumbnailUrl(item.product.images?.[0]) ?? signatureImage(item.product.slug) ?? ''
 }
 
 async function recoverImage(item: CartItem) {
@@ -36,7 +36,7 @@ async function recoverImage(item: CartItem) {
     imageRetries.add(item.id)
     try {
       const product = await productService.getProduct(item.product.slug)
-      const current = product.images?.[0]?.image
+      const current = thumbnailUrl(product.images?.[0])
       if (current && current !== failed) {
         imageOverrides[item.id] = current
         return

@@ -87,6 +87,8 @@ class ProductImage(models.Model):
     alt_text = models.CharField(max_length=200, blank=True)
     is_primary = models.BooleanField(default=False)
     sort_order = models.IntegerField(default=0)
+    # Sized copies for cards and phones: {"width", "height", "webp": {w: name}, "avif": {w: name}}.
+    variants = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -105,13 +107,28 @@ def optimize_product_image(sender, instance, **kwargs):
     # do not repeatedly re-encode existing images.
     if getattr(instance.image, '_committed', True):
         return
-    from apps.products.signals import optimize_image
+    from apps.products.signals import build_variants, optimize_image
+    original = instance.image.file
     try:
         optimized, filename = optimize_image(instance.image)
         instance.image.save(filename, optimized, save=False)
     except Exception as exc:
         logger.warning(
             'Failed to optimize product image for product %s: %s',
+            instance.product_id,
+            exc,
+            exc_info=True,
+        )
+        return
+    try:
+        original.seek(0)
+        instance.variants = build_variants(original, instance.image.storage, instance.image.name)
+    except Exception as exc:
+        # The main image still works on its own; variants can be rebuilt later
+        # with `manage.py generate_image_variants`.
+        instance.variants = {}
+        logger.warning(
+            'Failed to create image variants for product %s: %s',
             instance.product_id,
             exc,
             exc_info=True,

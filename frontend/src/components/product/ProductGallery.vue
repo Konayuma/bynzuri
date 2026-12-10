@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import type { ProductImage } from '@/types'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from '@lucide/vue'
+import { PRODUCT_DETAIL_SIZES, thumbnailUrl } from '@/utils/productImage'
 
 const props = defineProps<{
   images: ProductImage[]
@@ -80,17 +81,22 @@ function handleTouchEnd(e: TouchEvent) {
       @touchmove="handleTouchMove"
       @touchend.passive="handleTouchEnd"
     >
-      <img
-        v-for="(img, index) in images"
-        :key="img.id"
-        v-show="!isZooming"
-        :src="img.image"
-        :alt="img.alt_text"
-        class="absolute inset-0 w-full h-full object-contain transition-opacity duration-300"
-        :class="index === currentIndex ? 'opacity-100' : 'opacity-0'"
-        :loading="index === currentIndex ? 'eager' : 'lazy'"
-        :fetchpriority="index === currentIndex ? 'high' : 'low'"
-      />
+      <picture v-for="(img, index) in images" :key="img.id" class="contents">
+        <source v-if="img.srcset_avif" type="image/avif" :srcset="img.srcset_avif" :sizes="PRODUCT_DETAIL_SIZES" />
+        <img
+          v-show="!isZooming"
+          :src="img.image"
+          :srcset="img.srcset || undefined"
+          :sizes="img.srcset ? PRODUCT_DETAIL_SIZES : undefined"
+          :width="img.width || undefined"
+          :height="img.height || undefined"
+          :alt="img.alt_text"
+          class="absolute inset-0 w-full h-full object-contain transition-opacity duration-300"
+          :class="index === currentIndex ? 'opacity-100' : 'opacity-0'"
+          :loading="index === currentIndex ? 'eager' : 'lazy'"
+          :fetchpriority="index === currentIndex ? 'high' : 'low'"
+        />
+      </picture>
 
       <div
         v-if="isZooming && images[currentIndex]"
@@ -154,7 +160,7 @@ function handleTouchEnd(e: TouchEvent) {
         :class="index === currentIndex ? 'border-gold opacity-100' : 'border-transparent opacity-60 hover:opacity-100'"
         @click="currentIndex = index; isZooming = false"
       >
-        <img :src="img.image" :alt="img.alt_text" class="w-full h-full object-cover" loading="lazy" />
+        <img :src="thumbnailUrl(img)" :alt="img.alt_text" class="w-full h-full object-cover" loading="lazy" decoding="async" />
       </button>
     </div>
   </div>

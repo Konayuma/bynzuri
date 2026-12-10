@@ -28,15 +28,16 @@ export const paymentService = {
     return response.data
   },
 
-  async getPaymentStatus(orderId: string): Promise<Payment> {
-    const response = await api.get(`/payments/status/${orderId}/`)
+  async getPaymentStatus(orderId: string, options?: { quiet?: boolean }): Promise<Payment> {
+    const response = await api.get(`/payments/status/${orderId}/`, { quiet: options?.quiet })
     return response.data
   },
 
   async pollPaymentStatus(orderId: string, maxAttempts = 8, interval = 3000): Promise<Payment> {
     const deadline = Date.now() + 60000
     for (let i = 0; i < maxAttempts && Date.now() < deadline; i++) {
-      const payment = await this.getPaymentStatus(orderId)
+      // The payment overlay already tells the customer we are waiting.
+      const payment = await this.getPaymentStatus(orderId, { quiet: true })
       if (payment.status === 'success' || payment.status === 'failed') {
         return payment
       }

@@ -26,6 +26,12 @@ export interface ProductImage {
   image: string
   alt_text: string
   is_primary: boolean
+  /** Sized copies made on upload; missing on images that predate them. */
+  width?: number | null
+  height?: number | null
+  srcset?: string | null
+  srcset_avif?: string | null
+  thumbnail?: string | null
 }
 
 export interface Product {
