@@ -9,6 +9,10 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.14.3
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: GUNICORN_THREADS
+        value: "4"
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_SECRET_KEY
