@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, RotateCcw, ShieldCheck, Truck } from '@lucide/vue'
 import { useProductStore } from '@/stores/product'
+import { analyticsService } from '@/services/analytics.service'
+import type { Product } from '@/types'
 import ProductCard from '@/components/product/ProductCard.vue'
 import ProductGridSkeleton from '@/components/product/ProductGridSkeleton.vue'
 import ProductStoryHero from '@/components/home/ProductStoryHero.vue'
@@ -9,14 +11,38 @@ import SaleBanner from '@/components/home/SaleBanner.vue'
 import CustomerTestimonials from '@/components/home/CustomerTestimonials.vue'
 const productStore = useProductStore()
 const productsError = ref(false)
+const personalizedOrder = ref<Product[]>([])
 async function loadProducts() {
   productsError.value = false
-  try { await productStore.fetchProducts() } catch { productsError.value = true }
+  try {
+    await productStore.fetchProducts()
+    if (import.meta.env.MODE !== 'test') {
+      analyticsService.getRecommendations({ limit: 8 }).then(recs => {
+        if (recs.length > 0) personalizedOrder.value = recs
+      }).catch(() => {})
+    }
+  } catch { productsError.value = true }
 }
-// Available products lead the grid so the first thing a visitor sees can be bought.
-const featuredProducts = computed(() =>
-  [...productStore.products].sort((a, b) => Number(b.is_in_stock) - Number(a.is_in_stock)).slice(0, 8),
-)
+// Available products lead the grid, ranked by Thompson Sampling + personal clicks when available.
+const featuredProducts = computed(() => {
+  if (personalizedOrder.value.length > 0 && productStore.products.length > 0) {
+    const byId = new Map(productStore.products.map(p => [p.id, p]))
+    const ordered: Product[] = []
+    const seen = new Set<string>()
+    for (const rec of personalizedOrder.value) {
+      const match = byId.get(rec.id) || rec
+      if (!seen.has(match.id)) {
+        seen.add(match.id)
+        ordered.push(match)
+      }
+    }
+    for (const p of productStore.products) {
+      if (!seen.has(p.id)) ordered.push(p)
+    }
+    return ordered.sort((a, b) => Number(b.is_in_stock) - Number(a.is_in_stock)).slice(0, 8)
+  }
+  return [...productStore.products].sort((a, b) => Number(b.is_in_stock) - Number(a.is_in_stock)).slice(0, 8)
+})
 onMounted(loadProducts)
 </script>
 

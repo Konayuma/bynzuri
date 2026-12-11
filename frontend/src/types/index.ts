@@ -165,6 +165,70 @@ export interface ApiError {
   [key: string]: string | string[] | undefined
 }
 
+export type AnalyticsEventType =
+  | 'product_impression'
+  | 'product_click'
+  | 'product_view'
+  | 'add_to_cart'
+  | 'remove_from_cart'
+  | 'wishlist_add'
+  | 'search'
+  | 'checkout_start'
+  | 'purchase'
+
+export interface CustomerSegmentSummary {
+  segment: 'vip' | 'loyal' | 'new_buyer' | 'at_risk' | 'window_shopper' | string
+  label: string
+  count: number
+  avg_spend: number
+  avg_orders: number
+  avg_clicks: number
+}
+
+export interface BanditLeader {
+  title: string
+  slug: string
+  views: number
+  clicks: number
+  cart_adds: number
+  purchases: number
+  score: number
+}
+
+export interface MLInsights {
+  funnel: {
+    unique_sessions: number
+    product_clicks: number
+    product_views: number
+    cart_adds: number
+    checkouts: number
+    purchases: number
+    cart_rate: number
+    conversion_rate: number
+  }
+  customer_segments: CustomerSegmentSummary[]
+  top_searches: { query: string; count: number }[]
+  bandit_leaders: BanditLeader[]
+  propensity_model: {
+    sample_count: number
+    accuracy: number
+    trained_at: string | null
+    mode: 'trained_sgd' | 'calibrated_prior' | string
+  }
+}
+
+export interface SessionInsight {
+  conversion_probability: number
+  intent_level: 'high' | 'medium' | 'low'
+  recommended_nudge: 'checkout_assistance' | 'delivery_reassurance' | 'none'
+  signals: {
+    views: number
+    clicks: number
+    cart_adds: number
+    cart_removes: number
+  }
+}
+
 export interface DashboardStats {
   revenue: string | number
   orders: number
@@ -178,6 +242,7 @@ export interface DashboardStats {
   period_orders: number
   sales_history: { date: string; revenue: string | number; orders: number }[]
   top_products: { product_title: string; units: number; revenue: string | number }[]
+  ml_insights?: MLInsights
 }
 
 export interface AdminProvince {

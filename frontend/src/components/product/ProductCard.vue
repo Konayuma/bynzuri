@@ -6,6 +6,7 @@ import { useUIStore } from '@/stores/ui'
 import { Check, Heart, ShoppingBag } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { PRODUCT_CARD_SIZES, signatureImage } from '@/utils/productImage'
+import { trackEvent } from '@/services/analytics.service'
 
 const props = defineProps<{
   product: Product
@@ -58,7 +59,14 @@ function handleToggleWishlist(e: Event) {
   e.stopPropagation()
   const removing = wishlistStore.isWishlisted(props.product.id)
   wishlistStore.toggle(props.product)
+  if (!removing) {
+    trackEvent('wishlist_add', { product_id: props.product.id, product_slug: props.product.slug })
+  }
   uiStore.showToast(removing ? 'Removed from your wishlist.' : 'Added to your wishlist.')
+}
+
+function handleProductClick() {
+  trackEvent('product_click', { product_id: props.product.id, product_slug: props.product.slug })
 }
 
 </script>
@@ -66,7 +74,7 @@ function handleToggleWishlist(e: Event) {
 <template>
   <div class="group flex flex-col h-full">
     <div class="relative aspect-[3/4] rounded-[20px] overflow-hidden bg-primary/20 mb-2.5 sm:mb-3">
-      <router-link :to="`/product/${product.slug}`" :aria-label="`View ${product.title}`" class="block w-full h-full focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-gold">
+      <router-link :to="`/product/${product.slug}`" :aria-label="`View ${product.title}`" class="block w-full h-full focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-gold" @click="handleProductClick">
         <div v-if="localProductImage && imageLoading" class="absolute inset-0 bg-primary/30 motion-safe:animate-pulse pointer-events-none" aria-hidden="true" />
         <picture v-if="localProductImage" class="contents">
           <source v-if="uploadedImage?.srcset_avif" type="image/avif" :srcset="uploadedImage.srcset_avif" :sizes="PRODUCT_CARD_SIZES" />
@@ -110,7 +118,7 @@ function handleToggleWishlist(e: Event) {
     </div>
 
     <h3 class="text-sm font-medium text-dark leading-snug mb-1 line-clamp-2">
-      <router-link :to="`/product/${product.slug}`" class="hover:text-gold transition-colors focus-visible:outline-2 focus-visible:outline-gold">
+      <router-link :to="`/product/${product.slug}`" class="hover:text-gold transition-colors focus-visible:outline-2 focus-visible:outline-gold" @click="handleProductClick">
         {{ product.title }}
       </router-link>
     </h3>

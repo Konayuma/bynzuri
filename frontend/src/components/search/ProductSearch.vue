@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search, X, ImageOff } from '@lucide/vue'
 import { productService } from '@/services/product.service'
+import { trackEvent } from '@/services/analytics.service'
 import { signatureImage, thumbnailUrl } from '@/utils/productImage'
 import type { Product } from '@/types'
 
@@ -54,8 +55,17 @@ watch(() => route.fullPath, close)
 function focusSearch() { open.value = true; search() }
 function onOutside(event: PointerEvent) { if (!root.value?.contains(event.target as Node)) close() }
 function clear() { emit('update:modelValue', ''); input.value?.focus() }
-function submit() { close(); emit('submit') }
-function choose(product: Product) { close(); router.push({ name: 'product-detail', params: { slug: product.slug } }) }
+function submit() {
+  if (query.value) trackEvent('search', { metadata: { query: query.value } })
+  close()
+  emit('submit')
+}
+function choose(product: Product) {
+  if (query.value) trackEvent('search', { product_id: product.id, product_slug: product.slug, metadata: { query: query.value } })
+  trackEvent('product_click', { product_id: product.id, product_slug: product.slug, metadata: { source: 'search' } })
+  close()
+  router.push({ name: 'product-detail', params: { slug: product.slug } })
+}
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') { if (open.value) { event.stopPropagation(); close() }; return }
   if (event.key === 'ArrowDown' && results.value.length) { event.preventDefault(); open.value = true; activeIndex.value = Math.min(activeIndex.value + 1, results.value.length - 1) }

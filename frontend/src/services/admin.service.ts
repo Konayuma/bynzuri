@@ -10,6 +10,11 @@ export const adminService = {
     return response.data
   },
 
+  async retrainAnalytics(): Promise<Record<string, unknown>> {
+    const response = await api.post('/analytics/retrain/')
+    return response.data
+  },
+
   async getAllOrders(params?: {
     page?: number
     status?: string

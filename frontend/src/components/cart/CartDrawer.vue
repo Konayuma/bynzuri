@@ -6,10 +6,11 @@ import { useCartStore } from '@/stores/cart'
 import { useUserStore } from '@/stores/user'
 import { Minus, Plus, Trash2 } from '@lucide/vue'
 import { useRouter } from 'vue-router'
-import { reactive } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { productService } from '@/services/product.service'
+import { analyticsService } from '@/services/analytics.service'
 import { signatureImage, thumbnailUrl } from '@/utils/productImage'
-import type { CartItem } from '@/types'
+import type { CartItem, SessionInsight } from '@/types'
 
 const props = defineProps<{
   open: boolean
@@ -25,6 +26,24 @@ const userStore = useUserStore()
 const router = useRouter()
 const imageOverrides = reactive<Record<string, string>>({})
 const imageRetries = new Set<string>()
+const sessionNudge = ref<SessionInsight['recommended_nudge']>('none')
+
+watch(
+  () => [props.open, cartStore.items.length] as const,
+  async ([isOpen, count]) => {
+    if (!isOpen || count === 0) {
+      sessionNudge.value = 'none'
+      return
+    }
+    if (import.meta.env.MODE === 'test') return
+    try {
+      const insight = await analyticsService.getSessionInsight()
+      sessionNudge.value = insight.recommended_nudge || 'none'
+    } catch {
+      sessionNudge.value = 'none'
+    }
+  },
+)
 
 function cartImage(item: CartItem) {
   return imageOverrides[item.id] ?? thumbnailUrl(item.product.images?.[0]) ?? signatureImage(item.product.slug) ?? ''
@@ -152,6 +171,19 @@ async function removeItem(itemId: string) {
       </div>
 
       <div class="border-t border-primary/20 px-4 py-4 space-y-3 shrink-0">
+        <div
+          v-if="sessionNudge !== 'none'"
+          class="rounded-[12px] bg-primary/20 px-3.5 py-2.5 text-xs text-dark/90 leading-relaxed"
+        >
+          <template v-if="sessionNudge === 'checkout_assistance'">
+            Unsure which formulation suits your routine?
+            <router-link to="/help" class="font-semibold underline underline-offset-2 hover:text-gold" @click="emit('close')">Ask our care team</router-link>
+            before checkout.
+          </template>
+          <template v-else>
+            Fast nationwide delivery (1–5 days) with secure MTN &amp; Airtel Mobile Money checkout.
+          </template>
+        </div>
         <div class="flex justify-between text-sm">
           <span class="text-muted">Subtotal</span>
           <span class="font-semibold text-dark tabular-nums">K{{ cartStore.subtotal }}</span>

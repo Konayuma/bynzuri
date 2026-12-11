@@ -2,6 +2,7 @@
 import { onMounted, ref, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProductStore } from '@/stores/product'
+import { trackEvent } from '@/services/analytics.service'
 import ProductCard from '@/components/product/ProductCard.vue'
 import ProductGridSkeleton from '@/components/product/ProductGridSkeleton.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
@@ -75,7 +76,11 @@ function updateQuery(changes: Record<string, string | undefined>, resetPage = tr
   for (const key of Object.keys(query)) if (!query[key]) delete query[key]
   router.push({ query })
 }
-function handleSearch() { updateQuery({ search: searchQuery.value.trim() || undefined }) }
+function handleSearch() {
+  const q = searchQuery.value.trim()
+  if (q) trackEvent('search', { metadata: { query: q } })
+  updateQuery({ search: q || undefined })
+}
 function selectCategory(category: string) { updateQuery({ category: category || undefined }) }
 function setStock(value: boolean) { updateQuery({ in_stock: value ? 'true' : undefined }) }
 function applyPrice() {

@@ -125,7 +125,7 @@ onMounted(renderGoogleButton)
 
 <template>
   <p v-if="!clientId" class="text-sm text-muted">Google sign-in is currently unavailable. Please sign in with email.</p>
-  <div v-if="clientId" class="space-y-4">
+  <div v-else class="space-y-4">
     <div class="relative">
       <span
         v-if="lastUsed"

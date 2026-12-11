@@ -30,4 +30,5 @@ urlpatterns = [
     path('api/reviews/', include('apps.reviews.urls')),
     path('api/dashboard/', include('apps.dashboard.urls')),
     path('api/whatsapp/', include('apps.whatsapp.urls')),
+    path('api/analytics/', include('apps.analytics.urls')),
 ]

@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     'apps.reviews',
     'apps.dashboard',
     'apps.whatsapp',
+    'apps.analytics',
 ]
 
 MIDDLEWARE = [
@@ -141,6 +142,7 @@ REST_FRAMEWORK = {
         'email_verification': '30/hour',
         'password_reset': '15/hour',
         'support_inquiry': '10/hour',
+        'analytics_events': '600/hour',
     },
 }
 
@@ -155,11 +157,15 @@ SIMPLE_JWT = {
 
 CORS_ALLOWED_ORIGINS = os.environ.get(
     'CORS_ALLOWED_ORIGINS',
-    'http://localhost:5173,http://localhost:3000,https://bynzuri.com,https://www.bynzuri.com'
+    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000,https://bynzuri.com,https://www.bynzuri.com'
 ).split(',')
 CORS_ALLOWED_ORIGINS = [origin.strip() for origin in CORS_ALLOWED_ORIGINS if origin.strip()]
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if origin.strip()]
+_csrf_env_origins = [origin.strip() for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if origin.strip()]
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
+    *(origin for origin in CORS_ALLOWED_ORIGINS if origin.startswith(('http://', 'https://'))),
+    *_csrf_env_origins,
+]))
 
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
@@ -169,6 +175,10 @@ CELERY_BEAT_SCHEDULE = {
     'expire-unpaid-orders-hourly': {
         'task': 'apps.orders.tasks.expire_unpaid_orders',
         'schedule': 3600.0,
+    },
+    'refresh-analytics-models-six-hourly': {
+        'task': 'apps.analytics.tasks.refresh_analytics_models',
+        'schedule': 21600.0,
     },
 }
 

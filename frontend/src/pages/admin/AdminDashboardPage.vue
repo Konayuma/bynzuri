@@ -10,6 +10,7 @@ const loading = ref(true)
 const error = ref('')
 const days = ref(30)
 const refreshing = ref(false)
+const retraining = ref(false)
 const money = (value: string | number) => `K${Number(value).toLocaleString('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const chartSeries = computed(() => [{ name: 'Sales', data: stats.value?.sales_history.map(day => Number(day.revenue)) ?? [] }])
 const chartOptions = computed(() => ({
@@ -43,6 +44,27 @@ async function loadDashboard() {
     refreshing.value = false
   }
 }
+async function refreshMlModels() {
+  if (retraining.value) return
+  retraining.value = true
+  try {
+    await adminService.retrainAnalytics()
+    stats.value = await adminService.getDashboard(days.value)
+  } catch {
+    error.value = 'Could not refresh ML insights'
+  } finally {
+    retraining.value = false
+  }
+}
+
+const segmentTone: Record<string, string> = {
+  vip: 'bg-[#f7eded] text-[#7a4b53]',
+  loyal: 'bg-emerald-50 text-emerald-700',
+  new_buyer: 'bg-sky-50 text-sky-700',
+  at_risk: 'bg-amber-50 text-amber-700',
+  window_shopper: 'bg-stone-100 text-stone-700',
+}
+
 onMounted(loadDashboard)
 </script>
 
@@ -91,6 +113,127 @@ onMounted(loadDashboard)
           </section>
           <section class="rounded-[20px] border border-gray-100 bg-white p-5 sm:p-6"><h2 class="font-heading text-lg font-semibold">Top products</h2><p class="mt-1 text-sm text-gray-500">By product sales in this period, excluding delivery.</p><ol v-if="stats.top_products.length" class="mt-5 divide-y divide-gray-100"><li v-for="(product, index) in stats.top_products" :key="product.product_title" class="flex items-center gap-3 py-3"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f7eded] text-xs font-semibold text-[#875c64]">{{ index + 1 }}</span><div class="min-w-0 flex-1"><p class="break-words text-sm font-medium">{{ product.product_title }}</p><p class="text-xs text-gray-500">{{ product.units }} sold</p></div><span class="text-sm font-semibold tabular-nums">{{ money(product.revenue) }}</span></li></ol><p v-else class="py-12 text-center text-sm text-gray-500">Product sales will appear here.</p></section>
         </div>
+
+        <section
+          v-if="stats.ml_insights"
+          class="mb-6 rounded-[20px] border border-gray-100 bg-white p-5 sm:p-6"
+          aria-labelledby="ml-insights-title"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-[0.14em] text-[#9b666f]">Lightweight ML · Behavior &amp; Spend</p>
+              <h2 id="ml-insights-title" class="mt-0.5 font-heading text-lg font-semibold">Platform Optimization Insights</h2>
+              <p class="mt-1 text-sm text-gray-500">
+                Clickstream funnel, RFM K-Means++ segments, and Thompson Sampling product conversion utility.
+              </p>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="rounded-full bg-gray-100 px-3 py-1.5 text-xs text-gray-600 tabular-nums">
+                Propensity model:
+                {{ stats.ml_insights.propensity_model.mode === 'trained_sgd' ? `${stats.ml_insights.propensity_model.accuracy}% acc` : 'Calibrated prior' }}
+                ({{ stats.ml_insights.propensity_model.sample_count }} sessions)
+              </span>
+              <button
+                type="button"
+                class="min-h-10 rounded-full border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-gray-50 active:scale-[0.96] transition-[transform,background-color] duration-150 disabled:opacity-50"
+                :disabled="retraining"
+                @click="refreshMlModels"
+              >
+                {{ retraining ? 'Training…' : 'Refresh models' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div class="rounded-[12px] bg-[#fbf8f8] p-3.5">
+              <p class="text-xs text-gray-500">Active Sessions</p>
+              <p class="mt-1 text-lg font-semibold text-dark tabular-nums">{{ stats.ml_insights.funnel.unique_sessions }}</p>
+              <p class="mt-0.5 text-xs text-gray-500 tabular-nums">{{ stats.ml_insights.funnel.product_clicks }} card clicks</p>
+            </div>
+            <div class="rounded-[12px] bg-[#fbf8f8] p-3.5">
+              <p class="text-xs text-gray-500">Product Views</p>
+              <p class="mt-1 text-lg font-semibold text-dark tabular-nums">{{ stats.ml_insights.funnel.product_views }}</p>
+              <p class="mt-0.5 text-xs text-gray-500">Detail page opens</p>
+            </div>
+            <div class="rounded-[12px] bg-[#fbf8f8] p-3.5">
+              <p class="text-xs text-gray-500">Bag Additions</p>
+              <p class="mt-1 text-lg font-semibold text-dark tabular-nums">{{ stats.ml_insights.funnel.cart_adds }}</p>
+              <p class="mt-0.5 text-xs text-[#875c64] font-medium tabular-nums">{{ stats.ml_insights.funnel.cart_rate }}% bag rate</p>
+            </div>
+            <div class="rounded-[12px] bg-[#fbf8f8] p-3.5">
+              <p class="text-xs text-gray-500">Funnel Conversions</p>
+              <p class="mt-1 text-lg font-semibold text-dark tabular-nums">{{ stats.ml_insights.funnel.purchases }}</p>
+              <p class="mt-0.5 text-xs text-emerald-700 font-medium tabular-nums">{{ stats.ml_insights.funnel.conversion_rate }}% conv. rate</p>
+            </div>
+          </div>
+
+          <div class="mt-6 grid gap-6 lg:grid-cols-3">
+            <div class="rounded-[12px] border border-gray-100 p-4">
+              <h3 class="text-sm font-semibold text-gray-900">Customer Segments (RFM + Clicks)</h3>
+              <p class="mt-0.5 text-xs text-gray-500">K-Means++ clusters by spend, frequency, recency &amp; browsing.</p>
+              <ul v-if="stats.ml_insights.customer_segments.length" class="mt-3 space-y-2.5">
+                <li
+                  v-for="seg in stats.ml_insights.customer_segments"
+                  :key="seg.segment"
+                  class="flex items-center justify-between gap-2 text-xs"
+                >
+                  <div class="min-w-0">
+                    <span
+                      class="inline-block rounded-full px-2.5 py-0.5 font-semibold"
+                      :class="segmentTone[seg.segment] || 'bg-gray-100 text-gray-700'"
+                    >
+                      {{ seg.label }}
+                    </span>
+                    <p class="mt-1 text-gray-500 tabular-nums">
+                      Avg {{ money(seg.avg_spend) }} · {{ seg.avg_orders }} orders · {{ seg.avg_clicks }} clicks
+                    </p>
+                  </div>
+                  <span class="shrink-0 text-sm font-semibold text-gray-900 tabular-nums">{{ seg.count }}</span>
+                </li>
+              </ul>
+              <p v-else class="py-6 text-center text-xs text-gray-400">Segments appear once customers browse or order.</p>
+            </div>
+
+            <div class="rounded-[12px] border border-gray-100 p-4">
+              <h3 class="text-sm font-semibold text-gray-900">Bandit Conversion Leaders</h3>
+              <p class="mt-0.5 text-xs text-gray-500">Thompson Sampling score from views, bag adds &amp; orders.</p>
+              <ul v-if="stats.ml_insights.bandit_leaders.length" class="mt-3 divide-y divide-gray-100">
+                <li
+                  v-for="item in stats.ml_insights.bandit_leaders"
+                  :key="item.slug"
+                  class="flex items-center justify-between gap-3 py-2 text-xs"
+                >
+                  <div class="min-w-0">
+                    <p class="truncate font-medium text-gray-900">{{ item.title }}</p>
+                    <p class="text-gray-500 tabular-nums">
+                      {{ item.views }} views · {{ item.cart_adds }} bag · {{ item.purchases }} sold
+                    </p>
+                  </div>
+                  <span class="shrink-0 rounded-full bg-[#f7eded] px-2 py-0.5 font-semibold text-[#875c64] tabular-nums">
+                    {{ item.score }}
+                  </span>
+                </li>
+              </ul>
+              <p v-else class="py-6 text-center text-xs text-gray-400">Product interaction scores will appear here.</p>
+            </div>
+
+            <div class="rounded-[12px] border border-gray-100 p-4">
+              <h3 class="text-sm font-semibold text-gray-900">Top Shopper Searches</h3>
+              <p class="mt-0.5 text-xs text-gray-500">High-intent keywords typed in this period.</p>
+              <ul v-if="stats.ml_insights.top_searches.length" class="mt-3 divide-y divide-gray-100">
+                <li
+                  v-for="term in stats.ml_insights.top_searches"
+                  :key="term.query"
+                  class="flex items-center justify-between gap-3 py-2 text-xs"
+                >
+                  <span class="truncate font-medium text-gray-800">“{{ term.query }}”</span>
+                  <span class="shrink-0 text-gray-500 tabular-nums">{{ term.count }}×</span>
+                </li>
+              </ul>
+              <p v-else class="py-6 text-center text-xs text-gray-400">No search queries recorded in this period.</p>
+            </div>
+          </div>
+        </section>
         <div class="grid md:grid-cols-2 gap-6">
           <div class="bg-white rounded-[16px] border border-gray-100 p-4">
             <h2 class="font-heading text-base font-semibold mb-3">Orders by Status</h2>

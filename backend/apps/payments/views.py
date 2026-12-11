@@ -49,7 +49,9 @@ def apply_provider_result(payment_id, data, expected_status=None):
                 order.status = 'paid'
                 order.save(update_fields=['status', 'updated_at'])
                 from apps.orders.email_notifications import queue_payment_confirmed
+                from apps.analytics.ml import record_paid_order
                 queue_payment_confirmed(order, payment)
+                record_paid_order(order)
         elif provider_status == 'failed':
             payment.status = 'failed'
         elif provider_status == 'pay-offline':

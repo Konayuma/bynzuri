@@ -13,6 +13,7 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import { Heart, Minus, Plus, Star, Truck, ShieldCheck, Send, ChevronRight } from '@lucide/vue'
 import type { Product, Review } from '@/types'
 import { reviewService } from '@/services/review.service'
+import { analyticsService, trackEvent } from '@/services/analytics.service'
 import { signatureImage } from '@/utils/productImage'
 import { formatProductDescription } from '@/utils/productDescription'
 import { isValidReviewComment } from '@/utils/formValidation'
@@ -29,6 +30,7 @@ const addedToCart = ref(false)
 const addingToCart = ref(false)
 const cartError = ref('')
 const recentlyViewed = ref<Product[]>([])
+const mlRecommendations = ref<Product[]>([])
 const productError = ref(false)
 
 const reviewRating = ref(5)
@@ -99,9 +101,10 @@ const ratingStars = computed(() => {
   return Array.from({ length: 5 }, (_, i) => i < Math.round(product.value!.rating))
 })
 
-const filteredRelatedProducts = computed(() =>
-  productStore.relatedProducts.filter(p => p.id !== product.value?.id).slice(0, 4)
-)
+const filteredRelatedProducts = computed(() => {
+  const source = mlRecommendations.value.length > 0 ? mlRecommendations.value : productStore.relatedProducts
+  return source.filter(p => p.id !== product.value?.id).slice(0, 4)
+})
 
 const filteredRecentlyViewed = computed(() =>
   recentlyViewed.value.filter(p => p.id !== product.value?.id).slice(0, 4)
@@ -140,6 +143,7 @@ function handleToggleWishlist() {
   if (product.value) {
     const removing = wishlistStore.isWishlisted(product.value.id)
     wishlistStore.toggle(product.value)
+    if (!removing) trackEvent('wishlist_add', { product_id: product.value.id, product_slug: product.value.slug })
     uiStore.showToast(removing ? 'Removed from your wishlist.' : 'Added to your wishlist.')
   }
 }
@@ -225,12 +229,29 @@ watch(() => route.params.slug, async (slug) => {
 
 watch(() => [route.params.slug, userStore.user?.id], () => { editingReview.value = false; void loadOwnReview() }, { immediate: true })
 
+let recRequest = 0
+async function loadMlRecommendations(slug: string, fallbackCategory?: string) {
+  const req = ++recRequest
+  mlRecommendations.value = []
+  try {
+    const recs = await analyticsService.getRecommendations({ product: slug, limit: 4 })
+    if (req === recRequest && recs.length > 0) {
+      mlRecommendations.value = recs
+      return
+    }
+  } catch {
+    // Gracefully fall back to category-based related products
+  }
+  if (req === recRequest && fallbackCategory) {
+    void productStore.fetchRelatedProducts(fallbackCategory)
+  }
+}
+
 watch(product, (p) => {
   if (p) {
     trackRecentlyViewed(p)
-  }
-  if (p?.category_slug) {
-    productStore.fetchRelatedProducts(p.category_slug)
+    trackEvent('product_view', { product_id: p.id, product_slug: p.slug })
+    void loadMlRecommendations(p.slug, p.category_slug)
   }
 })
 </script>

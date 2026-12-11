@@ -6,6 +6,7 @@ import { useUserStore } from '@/stores/user'
 import { orderService } from '@/services/order.service'
 import { addressService } from '@/services/address.service'
 import { paymentService } from '@/services/payment.service'
+import { trackEvent } from '@/services/analytics.service'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseInput from '@/components/base/BaseInput.vue'
 import BaseSelect from '@/components/base/BaseSelect.vue'
@@ -310,6 +311,7 @@ function applyFinalPayment(payment: Payment, orderId: string) {
   if (payment.status === 'success') {
     paymentStatus.value = 'success'
     paymentMessage.value = 'Payment successful! Redirecting...'
+    trackEvent('purchase', { metadata: { order_id: orderId } })
     cartStore.clearCart()
     clearCheckoutAttempt()
     setTimeout(() => { router.push(`/order/confirmation/${orderId}`) }, 2000)
@@ -494,6 +496,9 @@ onMounted(async () => {
     loadDeliveryMethods(),
   ])
 
+  if (!createdOrderId.value && cartStore.items.length > 0) {
+    trackEvent('checkout_start', { metadata: { item_count: cartStore.itemCount } })
+  }
   if (createdOrderId.value && createdOrder.value) void resumePayment()
 
   if (userStore.isAuthenticated) {

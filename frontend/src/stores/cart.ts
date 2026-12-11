@@ -4,6 +4,7 @@ import type { Cart, CartItem, Product } from '@/types'
 import { cartService } from '@/services/cart.service'
 import { hasSession } from '@/services/api'
 import { productService } from '@/services/product.service'
+import { trackEvent } from '@/services/analytics.service'
 
 export const useCartStore = defineStore('cart', () => {
   const cart = ref<Cart | null>(null)
@@ -74,6 +75,7 @@ export const useCartStore = defineStore('cart', () => {
       try {
         const data = await cartService.addItem(product.id, quantity)
         cart.value = data
+        trackEvent('add_to_cart', { product_id: product.id, product_slug: product.slug, metadata: { quantity } })
       } catch (cause) {
         error.value = 'Could not add this product. Check your connection or sign in again, then retry.'
         throw cause
@@ -82,6 +84,7 @@ export const useCartStore = defineStore('cart', () => {
       }
     } else {
       addToGuestCart(product, quantity)
+      trackEvent('add_to_cart', { product_id: product.id, product_slug: product.slug, metadata: { quantity } })
     }
   }
 
@@ -137,12 +140,14 @@ export const useCartStore = defineStore('cart', () => {
   async function removeItem(itemId: string) {
     cartRevision++
     error.value = ''
+    const removedProduct = items.value.find(i => i.id === itemId)?.product
     const token = hasSession()
     if (token) {
       loading.value = true
       try {
         const data = await cartService.removeItem(itemId)
         cart.value = data
+        if (removedProduct) trackEvent('remove_from_cart', { product_id: removedProduct.id, product_slug: removedProduct.slug })
       } catch (cause) {
         error.value = 'Could not remove this item. Check your connection and try again.'
         throw cause
@@ -154,6 +159,7 @@ export const useCartStore = defineStore('cart', () => {
         cart.value.items = cart.value.items.filter(i => i.id !== itemId)
         recalculateGuestCart()
         saveGuestCart()
+        if (removedProduct) trackEvent('remove_from_cart', { product_id: removedProduct.id, product_slug: removedProduct.slug })
       }
     }
   }
