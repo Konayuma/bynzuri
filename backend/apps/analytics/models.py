@@ -108,11 +108,11 @@ class CustomerSegment(models.Model):
     """RFM + behavioral K-Means++ customer segment assignment."""
 
     SEGMENT_CHOICES = [
-        ('vip', 'VIP High Spender'),
-        ('loyal', 'Loyal Regular'),
-        ('new_buyer', 'Promising New Buyer'),
-        ('at_risk', 'At-Risk / Lapsed'),
-        ('window_shopper', 'High-Intent Window Shopper'),
+        ('vip', 'Top Spenders'),
+        ('loyal', 'Repeat Buyers'),
+        ('new_buyer', 'First-Time Buyers'),
+        ('at_risk', 'Haven’t Ordered Recently'),
+        ('window_shopper', 'Browsing, Yet to Buy'),
     ]
 
     user = models.OneToOneField(

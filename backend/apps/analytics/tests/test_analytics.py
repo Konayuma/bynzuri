@@ -271,3 +271,14 @@ class TestAnalyticsAndLightweightML:
         assert ml['funnel']['cart_adds'] == 1
         assert ml['top_searches'][0] == {'query': 'chebe', 'count': 1}
         assert ml['bandit_leaders'][0]['slug'] == self.p2.slug
+
+        # Stale models (>= 15 min) automatically retrain on dashboard load without manual button click
+        stale_time = timezone.now() - timedelta(minutes=16)
+        PropensityModelState.objects.filter(pk=1).update(trained_at=stale_time)
+        buyer = User.objects.create_user(username='auto_b', email='auto_b@test.com', password='pw', role='customer')
+        self._create_paid_order(buyer, '200.00', self.p1)
+
+        auto_res = self.client.get('/api/dashboard/', {'days': 30})
+        assert auto_res.status_code == status.HTTP_200_OK
+        assert CustomerSegment.objects.filter(user=buyer).exists()
+        assert PropensityModelState.objects.get(pk=1).trained_at > stale_time

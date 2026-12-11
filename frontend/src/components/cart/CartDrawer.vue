@@ -176,12 +176,12 @@ async function removeItem(itemId: string) {
           class="rounded-[12px] bg-primary/20 px-3.5 py-2.5 text-xs text-dark/90 leading-relaxed"
         >
           <template v-if="sessionNudge === 'checkout_assistance'">
-            Unsure which formulation suits your routine?
-            <router-link to="/help" class="font-semibold underline underline-offset-2 hover:text-gold" @click="emit('close')">Ask our care team</router-link>
-            before checkout.
+            Not sure which product is right for your hair or skin?
+            <router-link to="/help" class="font-semibold underline underline-offset-2 hover:text-gold" @click="emit('close')">Ask our team</router-link>
+            before you check out.
           </template>
           <template v-else>
-            Fast nationwide delivery (1–5 days) with secure MTN &amp; Airtel Mobile Money checkout.
+            Delivered across Zambia in 1–5 days. Pay safely with MTN or Airtel Mobile Money.
           </template>
         </div>
         <div class="flex justify-between text-sm">

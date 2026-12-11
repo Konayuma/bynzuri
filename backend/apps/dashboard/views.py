@@ -22,13 +22,14 @@ from apps.users.models import User
 SEGMENT_LABELS = dict(CustomerSegment.SEGMENT_CHOICES)
 
 
+AUTO_REFRESH_INTERVAL = timedelta(minutes=15)
+
+
 def _build_ml_insights(start_date, today, period_orders_count: int) -> dict:
-    # Lazily bootstrap ML state on first dashboard visit when orders or events exist.
-    if (
-        not CustomerSegment.objects.exists()
-        and not PropensityModelState.objects.exists()
-        and (Order.objects.exists() or UserEvent.objects.exists())
-    ):
+    # Automatically refresh lightweight ML models when uninitialized or >= 15 minutes old.
+    state = PropensityModelState.objects.filter(pk=1).only('trained_at').first()
+    is_stale = state is None or (timezone.now() - state.trained_at) >= AUTO_REFRESH_INTERVAL
+    if is_stale and (Order.objects.exists() or UserEvent.objects.exists()):
         train_all_models()
 
     period_events = UserEvent.objects.filter(

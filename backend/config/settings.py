@@ -176,9 +176,9 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.orders.tasks.expire_unpaid_orders',
         'schedule': 3600.0,
     },
-    'refresh-analytics-models-six-hourly': {
+    'refresh-analytics-models-every-15m': {
         'task': 'apps.analytics.tasks.refresh_analytics_models',
-        'schedule': 21600.0,
+        'schedule': 900.0,
     },
 }
 

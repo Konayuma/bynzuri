@@ -37,7 +37,7 @@ class Migration(migrations.Migration):
             name='CustomerSegment',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('segment', models.CharField(choices=[('vip', 'VIP High Spender'), ('loyal', 'Loyal Regular'), ('new_buyer', 'Promising New Buyer'), ('at_risk', 'At-Risk / Lapsed'), ('window_shopper', 'High-Intent Window Shopper')], db_index=True, max_length=32)),
+                ('segment', models.CharField(choices=[('vip', 'Top Spenders'), ('loyal', 'Repeat Buyers'), ('new_buyer', 'First-Time Buyers'), ('at_risk', 'Haven’t Ordered Recently'), ('window_shopper', 'Browsing, Yet to Buy')], db_index=True, max_length=32)),
                 ('recency_days', models.PositiveIntegerField(default=365)),
                 ('frequency', models.PositiveIntegerField(default=0)),
                 ('monetary', models.DecimalField(decimal_places=2, default=0, max_digits=12)),
