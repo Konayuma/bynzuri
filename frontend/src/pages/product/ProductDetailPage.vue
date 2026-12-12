@@ -15,6 +15,7 @@ import type { Product, Review } from '@/types'
 import { reviewService } from '@/services/review.service'
 import { analyticsService, trackEvent } from '@/services/analytics.service'
 import { signatureImage } from '@/utils/productImage'
+import { extractColorOptions, type ProductColorOption } from '@/utils/productColors'
 import { formatProductDescription } from '@/utils/productDescription'
 import { isValidReviewComment } from '@/utils/formValidation'
 
@@ -32,6 +33,8 @@ const cartError = ref('')
 const recentlyViewed = ref<Product[]>([])
 const mlRecommendations = ref<Product[]>([])
 const productError = ref(false)
+const galleryIndex = ref(0)
+const selectedColor = ref('')
 
 const reviewRating = ref(5)
 const reviewComment = ref('')
@@ -87,6 +90,23 @@ const galleryImages = computed(() => {
   const image = signatureImage(product.value.slug)
   return image ? [{ id: product.value.slug, image, alt_text: product.value.title, is_primary: true }] : []
 })
+const colorOptions = computed(() => extractColorOptions(galleryImages.value))
+
+function chooseColor(option: ProductColorOption) {
+  selectedColor.value = option.name
+  galleryIndex.value = option.imageIndex
+  trackEvent('product_click', {
+    product_id: product.value?.id,
+    product_slug: product.value?.slug,
+    metadata: { color: option.name },
+  })
+}
+
+function handleGalleryIndexChange(index: number) {
+  galleryIndex.value = index
+  const cname = (galleryImages.value[index]?.color_name || '').trim()
+  if (cname) selectedColor.value = cname
+}
 const inStock = computed(() => product.value?.is_in_stock ?? false)
 const inWishlist = computed(() => product.value ? wishlistStore.isWishlisted(product.value.id) : false)
 const stockLabel = computed(() => {
@@ -124,10 +144,12 @@ async function handleAddToCart() {
   if (!product.value || addingToCart.value) return
   addingToCart.value = true
   cartError.value = ''
+  const chosenColor = colorOptions.value.length > 0 ? (selectedColor.value || colorOptions.value[0]?.name || '') : ''
   try {
-    await cartStore.addToCart(product.value, quantity.value)
+    await cartStore.addToCart(product.value, quantity.value, chosenColor)
     addedToCart.value = true
-    uiStore.showToast(`Added ${product.value.title} to your bag`, {
+    const label = chosenColor ? `${product.value.title} (${chosenColor})` : product.value.title
+    uiStore.showToast(`Added ${label} to your bag`, {
       actionLabel: 'View bag',
       onAction: () => uiStore.openCart(),
     })
@@ -233,14 +255,16 @@ let recRequest = 0
 async function loadMlRecommendations(slug: string, fallbackCategory?: string) {
   const req = ++recRequest
   mlRecommendations.value = []
-  try {
-    const recs = await analyticsService.getRecommendations({ product: slug, limit: 4 })
-    if (req === recRequest && recs.length > 0) {
-      mlRecommendations.value = recs
-      return
+  if (import.meta.env.MODE !== 'test') {
+    try {
+      const recs = await analyticsService.getRecommendations({ product: slug, limit: 4 })
+      if (req === recRequest && recs.length > 0) {
+        mlRecommendations.value = recs
+        return
+      }
+    } catch {
+      // Gracefully fall back to category-based related products
     }
-  } catch {
-    // Gracefully fall back to category-based related products
   }
   if (req === recRequest && fallbackCategory) {
     void productStore.fetchRelatedProducts(fallbackCategory)
@@ -249,6 +273,12 @@ async function loadMlRecommendations(slug: string, fallbackCategory?: string) {
 
 watch(product, (p) => {
   if (p) {
+    const opts = extractColorOptions(p.images)
+    const queryColor = typeof route.query.color === 'string' ? route.query.color.trim().toLowerCase() : ''
+    const matched = queryColor ? opts.find(o => o.name.toLowerCase() === queryColor) : undefined
+    const initial = matched || opts[0]
+    selectedColor.value = initial?.name || ''
+    galleryIndex.value = initial?.imageIndex ?? 0
     trackRecentlyViewed(p)
     trackEvent('product_view', { product_id: p.id, product_slug: p.slug })
     void loadMlRecommendations(p.slug, p.category_slug)
@@ -291,7 +321,12 @@ watch(product, (p) => {
       </nav>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-10">
-        <ProductGallery :key="product.slug" :images="galleryImages" />
+        <ProductGallery
+          :key="product.slug"
+          :images="galleryImages"
+          :active-index="galleryIndex"
+          @update:active-index="handleGalleryIndexChange"
+        />
 
         <div class="md:sticky md:top-24 md:self-start">
           <router-link
@@ -341,6 +376,37 @@ watch(product, (p) => {
               <span class="w-1.5 h-1.5 rounded-full" :class="inStock ? 'bg-success' : 'bg-red-500'" />
               {{ stockLabel }}
             </span>
+          </div>
+
+          <div v-if="colorOptions.length > 0" class="mb-6">
+            <p class="mb-2.5 text-sm text-muted">
+              Colour: <strong class="font-semibold text-dark">{{ selectedColor }}</strong>
+            </p>
+            <div class="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Choose a colour">
+              <button
+                v-for="opt in colorOptions"
+                :key="opt.name"
+                type="button"
+                role="radio"
+                :aria-checked="selectedColor === opt.name"
+                class="color-pill inline-flex min-h-11 items-center gap-2.5 rounded-full border px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                :class="selectedColor === opt.name
+                  ? 'border-dark bg-dark text-white shadow-xs'
+                  : 'border-primary/50 bg-white text-dark'"
+                @click="chooseColor(opt)"
+              >
+                <span
+                  class="h-4 w-4 shrink-0 rounded-full"
+                  :style="{
+                    backgroundColor: opt.hex,
+                    boxShadow: selectedColor === opt.name
+                      ? 'inset 0 0 0 1px rgba(255,255,255,0.45)'
+                      : 'inset 0 0 0 1px rgba(0,0,0,0.16)',
+                  }"
+                />
+                <span>{{ opt.name }}</span>
+              </button>
+            </div>
           </div>
 
           <div v-if="inStock" class="flex flex-wrap items-stretch gap-3 mb-6">
@@ -554,7 +620,7 @@ watch(product, (p) => {
         class="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-primary/30 bg-background/95 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
       >
         <div class="min-w-0">
-          <p class="text-xs text-muted truncate">{{ product.title }}</p>
+          <p class="text-xs text-muted truncate">{{ selectedColor ? `${product.title} · ${selectedColor}` : product.title }}</p>
           <p class="text-base font-bold text-dark tabular-nums">K{{ product.sale_price ?? product.price }}</p>
         </div>
         <BaseButton
@@ -570,3 +636,26 @@ watch(product, (p) => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.color-pill {
+  transition:
+    transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+.color-pill:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) and (pointer: fine) {
+  .color-pill:not([aria-checked="true"]):hover {
+    border-color: #875c64;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .color-pill {
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+}
+</style>

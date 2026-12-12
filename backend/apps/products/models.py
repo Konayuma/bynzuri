@@ -85,6 +85,8 @@ class ProductImage(models.Model):
     )
     image = models.ImageField(upload_to='products/')
     alt_text = models.CharField(max_length=200, blank=True)
+    color_name = models.CharField(max_length=60, blank=True, default='')
+    color_hex = models.CharField(max_length=7, blank=True, default='')
     is_primary = models.BooleanField(default=False)
     sort_order = models.IntegerField(default=0)
     # Sized copies for cards and phones: {"width", "height", "webp": {w: name}, "avif": {w: name}}.

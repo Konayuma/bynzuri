@@ -7,9 +7,17 @@ import BaseInput from '@/components/base/BaseInput.vue'
 import BaseSelect from '@/components/base/BaseSelect.vue'
 import BaseModal from '@/components/base/BaseModal.vue'
 import { productService } from '@/services/product.service'
-import type { Product, Category, ProductCreateData, PaginatedResponse, ProductImage } from '@/types'
-import { Plus, Pencil, Trash2, Upload, X, ImageIcon } from '@lucide/vue'
+import type { Product, Category, ProductCreateData, ProductImage } from '@/types'
+import { Plus, Pencil, Trash2, Upload, X } from '@lucide/vue'
 import { thumbnailUrl } from '@/utils/productImage'
+import { COLOR_PRESETS, extractColorOptions, inferColorHex } from '@/utils/productColors'
+
+interface PendingImageUpload {
+  file: File
+  preview: string
+  color_name: string
+  color_hex: string
+}
 
 const uiStore = useUIStore()
 const products = ref<Product[]>([])
@@ -46,10 +54,11 @@ const form = ref<ProductCreateData>({
 const stockStr = ref('0')
 const formError = ref('')
 const sessionExpired = ref(false)
-const imageFiles = ref<File[]>([])
-const imagePreviews = ref<string[]>([])
+const pendingUploads = ref<PendingImageUpload[]>([])
 const uploadingImages = ref(false)
 const currentImages = ref<ProductImage[]>([])
+const originalImageColors = ref<Record<string, { color_name: string; color_hex: string }>>({})
+const quickPresets = COLOR_PRESETS.slice(0, 8)
 
 async function importSignature() {
   if (!confirm('Import the eight existing signature products and prices? Existing products will be kept unchanged. New products will have zero stock.')) return
@@ -138,9 +147,10 @@ function openCreateModal() {
   addingCategory.value = false
   categoryName.value = ''
   categoryError.value = ''
-  imageFiles.value = []
-  imagePreviews.value = []
+  for (const item of pendingUploads.value) URL.revokeObjectURL(item.preview)
+  pendingUploads.value = []
   currentImages.value = []
+  originalImageColors.value = {}
   showModal.value = true
 }
 
@@ -162,9 +172,16 @@ function openEditModal(product: Product) {
   addingCategory.value = false
   categoryName.value = ''
   categoryError.value = ''
-  imageFiles.value = []
-  imagePreviews.value = []
-  currentImages.value = [...product.images]
+  for (const item of pendingUploads.value) URL.revokeObjectURL(item.preview)
+  pendingUploads.value = []
+  currentImages.value = product.images.map(img => ({
+    ...img,
+    color_name: img.color_name || '',
+    color_hex: img.color_name ? inferColorHex(img.color_name, img.color_hex) : (img.color_hex || ''),
+  }))
+  originalImageColors.value = Object.fromEntries(
+    currentImages.value.map(img => [img.id, { color_name: img.color_name || '', color_hex: img.color_hex || '' }]),
+  )
   showModal.value = true
 }
 
@@ -172,16 +189,38 @@ function handleImageSelect(event: Event) {
   const input = event.target as HTMLInputElement
   if (!input.files) return
   for (const file of Array.from(input.files)) {
-    imageFiles.value.push(file)
-    imagePreviews.value.push(URL.createObjectURL(file))
+    const stem = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
+    const matchedPreset = COLOR_PRESETS.find(
+      p => stem.toLowerCase() === p.name.toLowerCase() || p.aliases?.some(a => stem.toLowerCase() === a),
+    )
+    pendingUploads.value.push({
+      file,
+      preview: URL.createObjectURL(file),
+      color_name: matchedPreset ? matchedPreset.name : '',
+      color_hex: matchedPreset ? matchedPreset.hex : '#9b666f',
+    })
   }
   input.value = ''
 }
 
+function onColorNameInput(target: { color_name?: string; color_hex?: string }) {
+  const name = (target.color_name || '').trim()
+  if (!name) {
+    target.color_hex = ''
+    return
+  }
+  target.color_hex = inferColorHex(name)
+}
+
+function applyPreset(target: { color_name?: string; color_hex?: string }, presetName: string, presetHex: string) {
+  target.color_name = presetName
+  target.color_hex = presetHex
+}
+
 function removeNewImage(index: number) {
-  URL.revokeObjectURL(imagePreviews.value[index])
-  imageFiles.value.splice(index, 1)
-  imagePreviews.value.splice(index, 1)
+  const item = pendingUploads.value[index]
+  if (item) URL.revokeObjectURL(item.preview)
+  pendingUploads.value.splice(index, 1)
 }
 
 async function removeExistingImage(image: ProductImage) {
@@ -189,34 +228,84 @@ async function removeExistingImage(image: ProductImage) {
   try {
     await productService.deleteProductImage(editingProduct.value.slug, image.id)
     currentImages.value = currentImages.value.filter(i => i.id !== image.id)
+    delete originalImageColors.value[image.id]
   } catch {
     formError.value = 'Could not remove the image. Please try again.'
   }
 }
 
+async function syncExistingImageColors(slug: string) {
+  for (const img of currentImages.value) {
+    const cname = (img.color_name || '').trim()
+    const chex = cname ? inferColorHex(cname, img.color_hex) : ''
+    const orig = originalImageColors.value[img.id]
+    if (!orig || orig.color_name !== cname || orig.color_hex !== chex) {
+      const alt = cname ? `${form.value.title.trim()} — ${cname}` : form.value.title.trim()
+      await productService.updateProductImage(slug, img.id, {
+        color_name: cname,
+        color_hex: chex,
+        alt_text: alt,
+      })
+      orig && (originalImageColors.value[img.id] = { color_name: cname, color_hex: chex })
+    }
+  }
+}
+
 async function uploadImages(slug: string) {
-  if (imageFiles.value.length === 0) return
+  if (pendingUploads.value.length === 0) return
   uploadingImages.value = true
   try {
-    while (imageFiles.value.length) {
+    while (pendingUploads.value.length) {
+      const next = pendingUploads.value[0]!
+      const cname = next.color_name.trim()
+      const chex = cname ? inferColorHex(cname, next.color_hex) : ''
+      const alt = cname ? `${form.value.title.trim()} — ${cname}` : form.value.title.trim()
       const formData = new FormData()
-      formData.append('image', imageFiles.value[0])
-      formData.append('alt_text', form.value.title)
+      formData.append('image', next.file)
+      formData.append('alt_text', alt)
+      formData.append('color_name', cname)
+      formData.append('color_hex', chex)
       formData.append('is_primary', currentImages.value.length === 0 ? 'true' : 'false')
       formData.append('sort_order', String(currentImages.value.length))
       const uploaded = await productService.uploadProductImage(slug, formData)
       currentImages.value.push(uploaded)
-      imageFiles.value.shift()
-      const preview = imagePreviews.value.shift()
-      if (preview) URL.revokeObjectURL(preview)
+      pendingUploads.value.shift()
+      URL.revokeObjectURL(next.preview)
     }
   } finally {
     uploadingImages.value = false
   }
 }
 
+function slugifyText(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 240)
+}
+
+function extractSaveError(data: unknown): string {
+  if (!data || typeof data !== 'object') {
+    return 'Could not save the product. Please check the details and retry.'
+  }
+  const record = data as Record<string, unknown>
+  if (typeof record.detail === 'string' && record.detail) return record.detail
+  const priorityKeys = ['non_field_errors', 'title', 'slug', 'category', 'price', 'discount_percent', 'stock', 'image', 'color_hex']
+  for (const key of [...priorityKeys, ...Object.keys(record)]) {
+    const val = record[key]
+    if (Array.isArray(val) && typeof val[0] === 'string' && val[0]) {
+      return key === 'non_field_errors' ? val[0] : `${key.replace(/_/g, ' ')}: ${val[0]}`
+    }
+    if (typeof val === 'string' && val) return val
+  }
+  return 'Could not save the product. Please check the details and retry.'
+}
+
 async function saveProduct() {
-  if (!form.value.title.trim() || !form.value.category || !form.value.price.trim()) {
+  if (!String(form.value.title ?? '').trim() || !form.value.category || !String(form.value.price ?? '').trim()) {
     formError.value = 'Enter a title, category and price.'
     return
   }
@@ -228,15 +317,18 @@ async function saveProduct() {
     formError.value = 'Discount must be between 0 and 100 percent.'
     return
   }
-  if (!/^\d+$/.test(stockStr.value) || !Number.isSafeInteger(Number(stockStr.value))) {
+  if (!/^\d+$/.test(String(stockStr.value).trim()) || !Number.isSafeInteger(Number(stockStr.value))) {
     formError.value = 'Stock must be a whole number of zero or more.'
     return
   }
   saving.value = true
-  form.value.discount_percent = form.value.discount_percent.trim() || '0'
+  const manualSlug = String(form.value.slug ?? '').trim()
+  form.value.slug = manualSlug ? slugifyText(manualSlug) : ''
+  form.value.price = Number(form.value.price).toFixed(2)
+  form.value.discount_percent = String(form.value.discount_percent ?? '').trim() || '0'
   sessionExpired.value = false
   formError.value = ''
-  form.value.stock = Number(stockStr.value)
+  form.value.stock = Number(String(stockStr.value).trim())
   try {
     let slug: string
     if (editingProduct.value) {
@@ -245,10 +337,34 @@ async function saveProduct() {
       editingProduct.value = { ...editingProduct.value, ...updated }
       form.value.slug = slug
     } else {
-      const created = await productService.createProduct(form.value)
+      let created: Product
+      try {
+        created = await productService.createProduct(form.value)
+      } catch (err: any) {
+        // If slug was left blank and auto-slug collided with an existing product, auto-suffix -2, -3...
+        const errMsg = JSON.stringify(err?.response?.data || '').toLowerCase()
+        if (!manualSlug && err?.response?.status === 400 && errMsg.includes('slug')) {
+          const base = slugifyText(form.value.title) || 'product'
+          let attemptCreated: Product | null = null
+          for (let n = 2; n <= 10; n++) {
+            try {
+              attemptCreated = await productService.createProduct({ ...form.value, slug: `${base}-${n}` })
+              break
+            } catch (retryErr: any) {
+              const retryMsg = JSON.stringify(retryErr?.response?.data || '').toLowerCase()
+              if (retryErr?.response?.status !== 400 || !retryMsg.includes('slug')) throw retryErr
+            }
+          }
+          if (!attemptCreated) throw err
+          created = attemptCreated
+        } else {
+          throw err
+        }
+      }
       slug = created.slug
       editingProduct.value = created
     }
+    await syncExistingImageColors(slug)
     await uploadImages(slug)
     showModal.value = false
     uiStore.showToast('Product saved.')
@@ -262,7 +378,7 @@ async function saveProduct() {
     } else if (e.response.status === 403) {
       formError.value = 'This account does not have permission to change products.'
     } else {
-      formError.value = e.response.data?.detail || e.response.data?.title?.[0] || e.response.data?.slug?.[0] || 'Could not save the product. Please check the details and retry.'
+      formError.value = extractSaveError(e.response.data)
     }
   } finally {
     saving.value = false
@@ -321,7 +437,19 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="product in products" :key="product.id" class="border-b border-gray-50 hover:bg-gray-50">
-              <td class="px-4 py-3">{{ product.title }}</td>
+              <td class="px-4 py-3">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span>{{ product.title }}</span>
+                  <span v-if="extractColorOptions(product.images).length" class="inline-flex items-center gap-1" :title="extractColorOptions(product.images).map(c => c.name).join(', ')">
+                    <span
+                      v-for="opt in extractColorOptions(product.images)"
+                      :key="opt.name"
+                      class="h-3 w-3 rounded-full border border-black/15"
+                      :style="{ backgroundColor: opt.hex }"
+                    />
+                  </span>
+                </div>
+              </td>
               <td class="px-4 py-3 hidden md:table-cell text-gray-500">{{ product.category_name }}</td>
               <td class="px-4 py-3"><span v-if="Number(product.effective_discount_percent ?? product.discount_percent) > 0" class="mr-2 text-gray-500 line-through">K{{ product.price }}</span>K{{ product.sale_price ?? product.price }}<span v-if="Number(product.effective_discount_percent ?? product.discount_percent) > 0" class="ml-2 text-xs font-medium text-rose-700">{{ Number(product.effective_discount_percent ?? product.discount_percent) }}% off</span></td>
               <td class="px-4 py-3 hidden md:table-cell">
@@ -405,42 +533,154 @@ onMounted(async () => {
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-dark mb-1.5">Product Images</label>
-            <div v-if="currentImages.length > 0" class="flex flex-wrap gap-3 mb-3">
+            <div class="mb-2">
+              <label class="block text-sm font-medium text-dark">Product Photos &amp; Colour Options</label>
+              <p class="mt-0.5 text-xs text-muted">
+                Upload one or more photos. If the item comes in multiple colours (e.g. Teal, Fuchsia, Bronze), name each photo’s colour below so shoppers can switch colours smoothly.
+              </p>
+            </div>
+
+            <div v-if="currentImages.length > 0" class="space-y-2.5 mb-3">
               <div
                 v-for="img in currentImages"
                 :key="img.id"
-                class="relative group w-20 h-20 rounded-lg overflow-hidden border border-primary/40"
+                class="flex items-start gap-3 rounded-[14px] border border-primary/35 bg-white p-2.5"
               >
-                <img :src="thumbnailUrl(img)" :alt="img.alt_text" class="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                  @click="removeExistingImage(img)"
-                >
-                  <X class="w-4 h-4 text-white" />
-                </button>
+                <div class="relative w-16 h-16 shrink-0 rounded-[10px] overflow-hidden bg-primary/20">
+                  <img :src="thumbnailUrl(img)" :alt="img.alt_text" class="w-full h-full object-cover" />
+                </div>
+                <div class="min-w-0 flex-1 space-y-2">
+                  <div class="flex items-center gap-2">
+                    <input
+                      v-model="img.color_name"
+                      type="text"
+                      maxlength="60"
+                      placeholder="Colour name (optional, e.g. Teal)"
+                      class="h-9 min-w-0 flex-1 rounded-lg border border-primary/40 px-3 text-xs text-dark placeholder:text-muted/60 focus:border-gold focus:outline-none"
+                      @input="onColorNameInput(img)"
+                    />
+                    <label
+                      v-if="img.color_name?.trim()"
+                      class="relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-primary/40"
+                      title="Pick swatch colour"
+                    >
+                      <span
+                        class="h-5 w-5 rounded-full border border-black/15"
+                        :style="{ backgroundColor: inferColorHex(img.color_name, img.color_hex) }"
+                      />
+                      <input
+                        type="color"
+                        class="sr-only"
+                        :value="inferColorHex(img.color_name, img.color_hex)"
+                        @input="img.color_hex = ($event.target as HTMLInputElement).value"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors"
+                      title="Remove photo"
+                      @click="removeExistingImage(img)"
+                    >
+                      <X class="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="preset in quickPresets"
+                      :key="preset.name"
+                      type="button"
+                      class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors"
+                      :class="img.color_name?.trim().toLowerCase() === preset.name.toLowerCase() ? 'border-dark bg-dark text-white' : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'"
+                      @click="applyPreset(img, preset.name, preset.hex)"
+                    >
+                      <span class="h-2.5 w-2.5 rounded-full border border-black/15" :style="{ backgroundColor: preset.hex }" />
+                      {{ preset.name }}
+                    </button>
+                    <button
+                      v-if="img.color_name?.trim()"
+                      type="button"
+                      class="px-1.5 py-0.5 text-[11px] text-muted underline"
+                      @click="img.color_name = ''; img.color_hex = ''"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-            <div v-if="imagePreviews.length > 0" class="flex flex-wrap gap-3 mb-3">
+
+            <div v-if="pendingUploads.length > 0" class="space-y-2.5 mb-3">
               <div
-                v-for="(preview, i) in imagePreviews"
+                v-for="(item, i) in pendingUploads"
                 :key="i"
-                class="relative group w-20 h-20 rounded-lg overflow-hidden border border-primary/40"
+                class="flex items-start gap-3 rounded-[14px] border border-dashed border-gold/60 bg-primary/10 p-2.5"
               >
-                <img :src="preview" class="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                  @click="removeNewImage(i)"
-                >
-                  <X class="w-4 h-4 text-white" />
-                </button>
+                <div class="relative w-16 h-16 shrink-0 rounded-[10px] overflow-hidden bg-primary/20">
+                  <img :src="item.preview" alt="New upload preview" class="w-full h-full object-cover" />
+                </div>
+                <div class="min-w-0 flex-1 space-y-2">
+                  <div class="flex items-center gap-2">
+                    <input
+                      v-model="item.color_name"
+                      type="text"
+                      maxlength="60"
+                      placeholder="Colour name (optional, e.g. Fuchsia)"
+                      class="h-9 min-w-0 flex-1 rounded-lg border border-primary/40 bg-white px-3 text-xs text-dark placeholder:text-muted/60 focus:border-gold focus:outline-none"
+                      @input="onColorNameInput(item)"
+                    />
+                    <label
+                      v-if="item.color_name.trim()"
+                      class="relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-primary/40 bg-white"
+                      title="Pick swatch colour"
+                    >
+                      <span
+                        class="h-5 w-5 rounded-full border border-black/15"
+                        :style="{ backgroundColor: inferColorHex(item.color_name, item.color_hex) }"
+                      />
+                      <input
+                        type="color"
+                        class="sr-only"
+                        :value="inferColorHex(item.color_name, item.color_hex)"
+                        @input="item.color_hex = ($event.target as HTMLInputElement).value"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-500 transition-colors"
+                      title="Remove new photo"
+                      @click="removeNewImage(i)"
+                    >
+                      <X class="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="preset in quickPresets"
+                      :key="preset.name"
+                      type="button"
+                      class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors"
+                      :class="item.color_name.trim().toLowerCase() === preset.name.toLowerCase() ? 'border-dark bg-dark text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-100'"
+                      @click="applyPreset(item, preset.name, preset.hex)"
+                    >
+                      <span class="h-2.5 w-2.5 rounded-full border border-black/15" :style="{ backgroundColor: preset.hex }" />
+                      {{ preset.name }}
+                    </button>
+                    <button
+                      v-if="item.color_name.trim()"
+                      type="button"
+                      class="px-1.5 py-0.5 text-[11px] text-muted underline"
+                      @click="item.color_name = ''; item.color_hex = ''"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
+
             <label class="flex items-center gap-2 px-4 py-3 border border-dashed border-primary/40 rounded-[14px] cursor-pointer hover:bg-primary/10 transition-colors">
               <Upload class="w-4 h-4 text-muted" />
-              <span class="text-sm text-muted">Add images</span>
+              <span class="text-sm text-muted">Add product photos</span>
               <input type="file" multiple accept="image/*" class="hidden" @change="handleImageSelect" />
             </label>
           </div>

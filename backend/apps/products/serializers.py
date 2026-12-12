@@ -1,6 +1,18 @@
+import re
 from rest_framework import serializers
 from django.utils.text import slugify
 from .models import Product, ProductImage
+
+HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+def normalize_color_hex(value: str) -> str:
+    cleaned = (value or '').strip()
+    if not cleaned:
+        return ''
+    if not HEX_COLOR_RE.match(cleaned):
+        raise serializers.ValidationError('Enter a valid 6-digit hex colour such as #1F6885.')
+    return cleaned.lower()
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
@@ -12,7 +24,10 @@ class ProductImageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ProductImage
-        fields = ['id', 'image', 'alt_text', 'is_primary', 'width', 'height', 'srcset', 'srcset_avif', 'thumbnail']
+        fields = [
+            'id', 'image', 'alt_text', 'color_name', 'color_hex',
+            'is_primary', 'sort_order', 'width', 'height', 'srcset', 'srcset_avif', 'thumbnail',
+        ]
 
     def _url(self, obj, name):
         url = obj.image.storage.url(name)
@@ -76,27 +91,46 @@ class ProductDetailSerializer(serializers.ModelSerializer):
 
 class ProductCreateSerializer(serializers.ModelSerializer):
     discount_percent = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False)
-    slug = serializers.SlugField(required=False, allow_blank=True, max_length=250)
+    slug = serializers.CharField(required=False, allow_blank=True, max_length=250)
     description = serializers.CharField(required=False, allow_blank=True)
     images = ProductImageSerializer(many=True, read_only=True, required=False)
 
     class Meta:
         model = Product
         fields = [
-            'category', 'title', 'slug', 'description', 'price', 'discount_percent', 'stock',
+            'id', 'category', 'title', 'slug', 'description', 'price', 'discount_percent', 'stock',
             'is_active', 'is_featured', 'images',
         ]
+        read_only_fields = ['id']
+
+    def _unique_slug(self, base_slug: str) -> str:
+        candidate = base_slug[:250]
+        suffix = 2
+        qs = Product.objects.all()
+        if self.instance:
+            qs = qs.exclude(id=self.instance.id)
+        while qs.filter(slug=candidate).exists():
+            tail = f'-{suffix}'
+            candidate = f'{base_slug[:250 - len(tail)]}{tail}'
+            suffix += 1
+        return candidate
 
     def validate(self, attrs):
-        if self.instance and 'slug' in attrs and not attrs['slug']:
+        raw_slug = (attrs.get('slug') or '').strip()
+        if self.instance and 'slug' in attrs and not raw_slug:
             attrs['slug'] = self.instance.slug
-        if not attrs.get('slug') and (not self.instance or not self.instance.slug):
-            slug = slugify(attrs.get('title', ''))[:250]
-            if not slug:
+            return attrs
+
+        if raw_slug:
+            normalized = slugify(raw_slug)[:250]
+            if not normalized:
+                raise serializers.ValidationError({'slug': 'Enter letters or numbers for the product URL link.'})
+            attrs['slug'] = self.validate_slug(normalized)
+        elif not self.instance or not self.instance.slug:
+            base_slug = slugify(attrs.get('title', ''))[:250]
+            if not base_slug:
                 raise serializers.ValidationError({'title': 'Use a title containing letters or numbers for the product URL.'})
-            attrs['slug'] = slug
-        if attrs.get('slug'):
-            attrs['slug'] = self.validate_slug(attrs['slug'])
+            attrs['slug'] = self._unique_slug(base_slug)
         return attrs
 
     def validate_slug(self, value):
@@ -106,12 +140,36 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         if self.instance:
             qs = qs.exclude(id=self.instance.id)
         if qs.exists():
-            raise serializers.ValidationError('A product with this slug already exists.')
+            raise serializers.ValidationError('Another product already uses this URL slug. Leave Slug blank to create a unique one automatically.')
         return value
 
 
 class ProductImageCreateSerializer(serializers.ModelSerializer):
+    color_name = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
+    color_hex = serializers.CharField(max_length=7, required=False, allow_blank=True, default='')
+
     class Meta:
         model = ProductImage
-        fields = ['id', 'image', 'alt_text', 'is_primary', 'sort_order']
+        fields = ['id', 'image', 'alt_text', 'color_name', 'color_hex', 'is_primary', 'sort_order']
         read_only_fields = ['id']
+
+    def validate_color_name(self, value):
+        return (value or '').strip()
+
+    def validate_color_hex(self, value):
+        return normalize_color_hex(value)
+
+
+class ProductImageUpdateSerializer(serializers.ModelSerializer):
+    color_name = serializers.CharField(max_length=60, required=False, allow_blank=True)
+    color_hex = serializers.CharField(max_length=7, required=False, allow_blank=True)
+
+    class Meta:
+        model = ProductImage
+        fields = ['alt_text', 'color_name', 'color_hex', 'is_primary', 'sort_order']
+
+    def validate_color_name(self, value):
+        return (value or '').strip()
+
+    def validate_color_hex(self, value):
+        return normalize_color_hex(value)

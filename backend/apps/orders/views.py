@@ -59,20 +59,33 @@ class OrderListCreateView(views.APIView):
             for product in products.values():
                 product.store_discount = store_discount
                 product.campaign_discount = campaign_discount
+            desired_by_product = {}
             for item in cart_items:
-                product = products[item.product_id]
-                if not product.is_active or product.stock < item.quantity:
+                desired_by_product[item.product_id] = desired_by_product.get(item.product_id, 0) + item.quantity
+            for pid, needed_qty in desired_by_product.items():
+                product = products[pid]
+                if not product.is_active or product.stock < needed_qty:
                     return Response({'detail': f'Insufficient stock for {product.title}'}, status=400)
 
             total_amount = 0
             order_items_data = []
+            for pid, needed_qty in desired_by_product.items():
+                product = products[pid]
+                product.stock -= needed_qty
+                product.save(update_fields=['stock'])
+
             for item in cart_items:
                 product = products[item.product_id]
-                product.stock -= item.quantity
-                product.save(update_fields=['stock'])
                 total_amount += product.sale_price * item.quantity
-                order_items_data.append({'product': product, 'product_title': product.title,
-                                         'quantity': item.quantity, 'price_at_purchase': product.sale_price})
+                color = (item.selected_color or '').strip()
+                item_title = f'{product.title} ({color})' if color else product.title
+                order_items_data.append({
+                    'product': product,
+                    'product_title': item_title[:200],
+                    'selected_color': color,
+                    'quantity': item.quantity,
+                    'price_at_purchase': product.sale_price,
+                })
 
             order = Order.objects.create(
                 user=request.user, idempotency_key=idempotency_key, total_amount=total_amount,

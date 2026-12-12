@@ -5,7 +5,7 @@ from .models import Order, OrderItem
 class OrderItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderItem
-        fields = ['id', 'product', 'product_title', 'quantity', 'price_at_purchase']
+        fields = ['id', 'product', 'product_title', 'selected_color', 'quantity', 'price_at_purchase']
 
 
 class OrderListSerializer(serializers.ModelSerializer):

@@ -9,13 +9,14 @@ class CartItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CartItem
-        fields = ['id', 'product', 'quantity', 'total_price']
+        fields = ['id', 'product', 'selected_color', 'quantity', 'total_price']
         read_only_fields = ['id']
 
 
 class CartItemCreateSerializer(serializers.Serializer):
     product = serializers.UUIDField()
     quantity = serializers.IntegerField(min_value=1, default=1)
+    selected_color = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
 
 
 class CartItemUpdateSerializer(serializers.ModelSerializer):

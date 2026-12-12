@@ -25,7 +25,10 @@ export interface ProductImage {
   id: string
   image: string
   alt_text: string
+  color_name?: string
+  color_hex?: string
   is_primary: boolean
+  sort_order?: number
   /** Sized copies made on upload; missing on images that predate them. */
   width?: number | null
   height?: number | null
@@ -59,6 +62,7 @@ export interface Product {
 export interface CartItem {
   id: string
   product: Product
+  selected_color?: string
   quantity: number
   total_price: string
 }
@@ -111,6 +115,7 @@ export interface OrderItem {
   id: string
   product: string
   product_title: string
+  selected_color?: string
   quantity: number
   price_at_purchase: string
 }

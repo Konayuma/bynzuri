@@ -61,11 +61,14 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  async function addToCart(product: Product, quantity: number = 1) {
+  async function addToCart(product: Product, quantity: number = 1, selectedColor: string = '') {
     cartRevision++
     error.value = ''
-    const existingQuantity = items.value.find(item => item.product.id === product.id)?.quantity || 0
-    if (!product.is_in_stock || !Number.isInteger(quantity) || quantity < 1 || existingQuantity + quantity > product.stock) {
+    const normalizedColor = selectedColor.trim()
+    const totalExistingForProduct = items.value
+      .filter(item => item.product.id === product.id)
+      .reduce((sum, item) => sum + item.quantity, 0)
+    if (!product.is_in_stock || !Number.isInteger(quantity) || quantity < 1 || totalExistingForProduct + quantity > product.stock) {
       error.value = 'This product is unavailable in the requested quantity.'
       throw new Error(error.value)
     }
@@ -73,9 +76,13 @@ export const useCartStore = defineStore('cart', () => {
     if (token) {
       loading.value = true
       try {
-        const data = await cartService.addItem(product.id, quantity)
+        const data = await cartService.addItem(product.id, quantity, normalizedColor)
         cart.value = data
-        trackEvent('add_to_cart', { product_id: product.id, product_slug: product.slug, metadata: { quantity } })
+        trackEvent('add_to_cart', {
+          product_id: product.id,
+          product_slug: product.slug,
+          metadata: { quantity, ...(normalizedColor ? { color: normalizedColor } : {}) },
+        })
       } catch (cause) {
         error.value = 'Could not add this product. Check your connection or sign in again, then retry.'
         throw cause
@@ -83,23 +90,30 @@ export const useCartStore = defineStore('cart', () => {
         loading.value = false
       }
     } else {
-      addToGuestCart(product, quantity)
-      trackEvent('add_to_cart', { product_id: product.id, product_slug: product.slug, metadata: { quantity } })
+      addToGuestCart(product, quantity, normalizedColor)
+      trackEvent('add_to_cart', {
+        product_id: product.id,
+        product_slug: product.slug,
+        metadata: { quantity, ...(normalizedColor ? { color: normalizedColor } : {}) },
+      })
     }
   }
 
-  function addToGuestCart(product: Product, quantity: number) {
+  function addToGuestCart(product: Product, quantity: number, selectedColor: string = '') {
     if (!cart.value) {
       cart.value = { id: '', items: [], subtotal: '0.00', total: '0.00', item_count: 0 }
     }
 
-    const existing = cart.value.items.find(item => item.product.id === product.id)
+    const existing = cart.value.items.find(
+      item => item.product.id === product.id && (item.selected_color || '').toLowerCase() === selectedColor.toLowerCase(),
+    )
     if (existing) {
       existing.quantity += quantity
     } else {
       cart.value.items.push({
         id: `guest_${Date.now()}_${Math.random().toString(36).slice(2)}`,
         product,
+        ...(selectedColor ? { selected_color: selectedColor } : {}),
         quantity,
         total_price: (parseFloat(product.sale_price ?? product.price) * quantity).toFixed(2)
       })
@@ -126,7 +140,10 @@ export const useCartStore = defineStore('cart', () => {
     } else {
       const item = cart.value?.items.find(i => i.id === itemId)
       if (item) {
-        if (!Number.isInteger(quantity) || quantity < 1 || !item.product.is_in_stock || quantity > item.product.stock) {
+        const otherQty = (cart.value?.items || [])
+          .filter(i => i.id !== itemId && i.product.id === item.product.id)
+          .reduce((sum, i) => sum + i.quantity, 0)
+        if (!Number.isInteger(quantity) || quantity < 1 || !item.product.is_in_stock || otherQty + quantity > item.product.stock) {
           error.value = 'This product is unavailable in the requested quantity.'
           throw new Error(error.value)
         }
@@ -188,7 +205,8 @@ export const useCartStore = defineStore('cart', () => {
     if (guestCart.items.length > 0) {
       const items = guestCart.items.map((item: CartItem) => ({
         product: item.product.id,
-        quantity: item.quantity
+        quantity: item.quantity,
+        ...(item.selected_color ? { selected_color: item.selected_color } : {}),
       }))
       const data = await cartService.mergeCart(items)
       cart.value = data

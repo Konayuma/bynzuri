@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { ProductImage } from '@/types'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from '@lucide/vue'
 import { PRODUCT_DETAIL_SIZES, thumbnailUrl } from '@/utils/productImage'
+import { inferColorHex } from '@/utils/productColors'
 
 const props = defineProps<{
   images: ProductImage[]
+  activeIndex?: number
 }>()
 
-const currentIndex = ref(0)
+const emit = defineEmits<{
+  'update:activeIndex': [index: number]
+}>()
+
+const currentIndex = ref(props.activeIndex ?? 0)
 const isZooming = ref(false)
 const zoomX = ref(50)
 const zoomY = ref(50)
@@ -16,14 +22,30 @@ const imgRef = ref<HTMLElement | null>(null)
 let touchStartX = 0
 let touchStartY = 0
 
-function previous() {
+watch(
+  () => props.activeIndex,
+  (nextIdx) => {
+    if (typeof nextIdx === 'number' && nextIdx >= 0 && nextIdx < props.images.length && nextIdx !== currentIndex.value) {
+      isZooming.value = false
+      currentIndex.value = nextIdx
+    }
+  },
+)
+
+function setIndex(index: number) {
   isZooming.value = false
-  currentIndex.value = currentIndex.value > 0 ? currentIndex.value - 1 : props.images.length - 1
+  currentIndex.value = index
+  emit('update:activeIndex', index)
+}
+
+function previous() {
+  const nextIdx = currentIndex.value > 0 ? currentIndex.value - 1 : props.images.length - 1
+  setIndex(nextIdx)
 }
 
 function next() {
-  isZooming.value = false
-  currentIndex.value = currentIndex.value < props.images.length - 1 ? currentIndex.value + 1 : 0
+  const nextIdx = currentIndex.value < props.images.length - 1 ? currentIndex.value + 1 : 0
+  setIndex(nextIdx)
 }
 
 function updateZoomFromPoint(clientX: number, clientY: number) {
@@ -67,7 +89,6 @@ function handleTouchEnd(e: TouchEvent) {
     else previous()
   }
 }
-
 </script>
 
 <template>
@@ -91,8 +112,8 @@ function handleTouchEnd(e: TouchEvent) {
           :width="img.width || undefined"
           :height="img.height || undefined"
           :alt="img.alt_text"
-          class="absolute inset-0 w-full h-full object-contain transition-opacity duration-300"
-          :class="index === currentIndex ? 'opacity-100' : 'opacity-0'"
+          class="gallery-slide absolute inset-0 w-full h-full object-contain"
+          :class="index === currentIndex ? 'is-active' : 'is-inactive'"
           :loading="index === currentIndex ? 'eager' : 'lazy'"
           :fetchpriority="index === currentIndex ? 'high' : 'low'"
         />
@@ -111,10 +132,21 @@ function handleTouchEnd(e: TouchEvent) {
         }"
       />
 
+      <span
+        v-if="images[currentIndex]?.color_name"
+        class="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-dark shadow-xs backdrop-blur-xs"
+      >
+        <span
+          class="h-2.5 w-2.5 rounded-full border border-black/15"
+          :style="{ backgroundColor: inferColorHex(images[currentIndex]?.color_name, images[currentIndex]?.color_hex) }"
+        />
+        {{ images[currentIndex]?.color_name }}
+      </span>
+
       <button
         v-if="images[currentIndex]"
         type="button"
-        class="absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full bg-white/95 text-dark shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+        class="press-btn absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full bg-white/95 text-dark shadow-sm hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
         :aria-label="isZooming ? 'Zoom out of product image' : 'Zoom in on product image'"
         :aria-pressed="isZooming"
         @click="isZooming = !isZooming; zoomX = 50; zoomY = 50"
@@ -125,17 +157,19 @@ function handleTouchEnd(e: TouchEvent) {
 
       <button
         v-if="images.length > 1"
-        class="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-background/90 backdrop-blur-sm flex items-center justify-center hover:bg-background transition-colors shadow-sm active:scale-90"
-        @click="previous"
+        type="button"
+        class="press-btn absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-background/90 backdrop-blur-sm flex items-center justify-center hover:bg-background shadow-sm"
         aria-label="Previous image"
+        @click="previous"
       >
         <ChevronLeft class="w-4 h-4" />
       </button>
       <button
         v-if="images.length > 1"
-        class="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-background/90 backdrop-blur-sm flex items-center justify-center hover:bg-background transition-colors shadow-sm active:scale-90"
-        @click="next"
+        type="button"
+        class="press-btn absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-background/90 backdrop-blur-sm flex items-center justify-center hover:bg-background shadow-sm"
         aria-label="Next image"
+        @click="next"
       >
         <ChevronRight class="w-4 h-4" />
       </button>
@@ -144,10 +178,11 @@ function handleTouchEnd(e: TouchEvent) {
         <button
           v-for="(_, index) in images"
           :key="index"
-          class="w-2 h-2 rounded-full transition-all"
-          :class="index === currentIndex ? 'bg-dark w-4' : 'bg-dark/30'"
-          @click="currentIndex = index; isZooming = false"
+          type="button"
+          class="h-2 w-2 rounded-full dot-indicator"
+          :class="index === currentIndex ? 'bg-dark is-active-dot' : 'bg-dark/30'"
           :aria-label="`Go to image ${index + 1}`"
+          @click="setIndex(index)"
         />
       </div>
     </div>
@@ -156,12 +191,73 @@ function handleTouchEnd(e: TouchEvent) {
       <button
         v-for="(img, index) in images"
         :key="img.id"
-        class="w-16 h-20 rounded-[10px] overflow-hidden shrink-0 transition-all border-2"
+        type="button"
+        class="thumb-btn relative w-16 h-20 rounded-[10px] overflow-hidden shrink-0 border-2"
         :class="index === currentIndex ? 'border-gold opacity-100' : 'border-transparent opacity-60 hover:opacity-100'"
-        @click="currentIndex = index; isZooming = false"
+        :aria-label="img.color_name ? `Show ${img.color_name}` : `Show image ${index + 1}`"
+        @click="setIndex(index)"
       >
         <img :src="thumbnailUrl(img)" :alt="img.alt_text" class="w-full h-full object-cover" loading="lazy" decoding="async" />
       </button>
     </div>
   </div>
 </template>
+
+<style scoped>
+.gallery-slide {
+  transition:
+    opacity 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gallery-slide.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+.gallery-slide.is-inactive {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
+}
+.press-btn {
+  transition:
+    transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms ease;
+}
+.press-btn:active {
+  transform: scale(0.96);
+}
+.press-btn.-translate-y-1\/2:active {
+  transform: translateY(-50%) scale(0.96);
+}
+.dot-indicator {
+  transition:
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 180ms ease;
+}
+.dot-indicator.is-active-dot {
+  transform: scaleX(1.6);
+}
+.thumb-btn {
+  transition:
+    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 180ms ease,
+    transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.thumb-btn:active {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery-slide {
+    transition: opacity 160ms ease;
+  }
+  .gallery-slide.is-active,
+  .gallery-slide.is-inactive {
+    transform: none;
+  }
+  .press-btn,
+  .dot-indicator,
+  .thumb-btn {
+    transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
+  }
+}
+</style>

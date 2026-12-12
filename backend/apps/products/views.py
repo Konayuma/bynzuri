@@ -10,7 +10,7 @@ from .filters import ProductFilter
 from config.cache_headers import CATALOG_CACHE, PublicCacheMixin, apply_public_cache
 from .serializers import (
     ProductListSerializer, ProductDetailSerializer, ProductCreateSerializer,
-    ProductImageSerializer, ProductImageCreateSerializer,
+    ProductImageSerializer, ProductImageCreateSerializer, ProductImageUpdateSerializer,
 )
 
 
@@ -132,13 +132,21 @@ class ProductImageUploadView(views.APIView):
         serializer.is_valid(raise_exception=True)
         image = serializer.save(product=product)
         return Response(
-            ProductImageSerializer(image).data,
+            ProductImageSerializer(image, context={'request': request}).data,
             status=status.HTTP_201_CREATED
         )
 
 
 class ProductImageDeleteView(views.APIView):
     permission_classes = [permissions.IsAdminUser]
+
+    def patch(self, request, slug, image_id):
+        product = get_object_or_404(Product, slug=slug)
+        image = get_object_or_404(ProductImage, id=image_id, product=product)
+        serializer = ProductImageUpdateSerializer(image, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        image = serializer.save()
+        return Response(ProductImageSerializer(image, context={'request': request}).data)
 
     def delete(self, request, slug, image_id):
         product = get_object_or_404(Product, slug=slug)

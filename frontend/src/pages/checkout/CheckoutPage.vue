@@ -16,6 +16,7 @@ import type { Province, Town, DeliveryMethod, Address, Order } from '@/types'
 import type { Payment } from '@/services/payment.service'
 import { isValidName, isValidStreetAddress, isZambianPhone, isZambianMobileMoneyPhone, normalizeZambianPhone } from '@/utils/formValidation'
 import { signatureImage, thumbnailUrl } from '@/utils/productImage'
+import { imageForColor } from '@/utils/productColors'
 
 const router = useRouter()
 const cartStore = useCartStore()
@@ -116,10 +117,10 @@ const summaryItems = computed(() => {
   }
   return cartStore.items.map(item => ({
     id: item.id,
-    title: item.product.title,
+    title: item.selected_color ? `${item.product.title} (${item.selected_color})` : item.product.title,
     quantity: item.quantity,
     lineTotal: (Number(item.product.sale_price ?? item.product.price) * item.quantity).toFixed(2),
-    image: thumbnailUrl(item.product.images?.[0]) ?? signatureImage(item.product.slug) ?? '',
+    image: thumbnailUrl(imageForColor(item.product, item.selected_color)) ?? signatureImage(item.product.slug) ?? '',
   }))
 })
 

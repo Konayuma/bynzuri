@@ -151,6 +151,11 @@ onMounted(loadOrders)
             <tr v-for="order in orders" :key="order.id" class="border-b border-gray-50 hover:bg-gray-50">
               <td class="px-4 py-3 font-mono text-xs">
                 {{ order.id.slice(0, 8) }}...
+                <ul v-if="order.items?.length" class="mt-1 space-y-0.5 font-sans text-xs text-gray-600">
+                  <li v-for="line in order.items" :key="line.id">
+                    {{ line.quantity }}× {{ line.product_title }}
+                  </li>
+                </ul>
                 <span v-if="order.recipient_name" class="block font-sans text-gray-500 break-words md:hidden">For: {{ order.recipient_name }}</span>
               </td>
               <td class="px-4 py-3 hidden md:table-cell">

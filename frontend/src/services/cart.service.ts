@@ -7,8 +7,10 @@ export const cartService = {
     return response.data
   },
 
-  async addItem(productId: string, quantity: number = 1): Promise<Cart> {
-    const response = await api.post('/cart/add/', { product: productId, quantity })
+  async addItem(productId: string, quantity: number = 1, selectedColor: string = ''): Promise<Cart> {
+    const payload: { product: string; quantity: number; selected_color?: string } = { product: productId, quantity }
+    if (selectedColor) payload.selected_color = selectedColor
+    const response = await api.post('/cart/add/', payload)
     return response.data
   },
 
@@ -22,7 +24,7 @@ export const cartService = {
     return response.data
   },
 
-  async mergeCart(items: { product: string; quantity: number }[]): Promise<Cart> {
+  async mergeCart(items: { product: string; quantity: number; selected_color?: string }[]): Promise<Cart> {
     const response = await api.post('/cart/merge/', { items })
     return response.data
   },

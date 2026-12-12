@@ -10,6 +10,7 @@ import { reactive, ref, watch } from 'vue'
 import { productService } from '@/services/product.service'
 import { analyticsService } from '@/services/analytics.service'
 import { signatureImage, thumbnailUrl } from '@/utils/productImage'
+import { imageForColor, inferColorHex } from '@/utils/productColors'
 import type { CartItem, SessionInsight } from '@/types'
 
 const props = defineProps<{
@@ -46,7 +47,14 @@ watch(
 )
 
 function cartImage(item: CartItem) {
-  return imageOverrides[item.id] ?? thumbnailUrl(item.product.images?.[0]) ?? signatureImage(item.product.slug) ?? ''
+  const matched = imageForColor(item.product, item.selected_color)
+  return imageOverrides[item.id] ?? thumbnailUrl(matched) ?? signatureImage(item.product.slug) ?? ''
+}
+
+function cartItemLink(item: CartItem) {
+  return item.selected_color
+    ? `/product/${item.product.slug}?color=${encodeURIComponent(item.selected_color)}`
+    : `/product/${item.product.slug}`
 }
 
 async function recoverImage(item: CartItem) {
@@ -112,7 +120,7 @@ async function removeItem(itemId: string) {
           class="flex gap-4 pb-4 border-b border-primary/20"
         >
           <router-link
-            :to="`/product/${item.product.slug}`"
+            :to="cartItemLink(item)"
             class="w-20 h-24 rounded-[14px] bg-primary/30 shrink-0 overflow-hidden block focus-visible:outline-2 focus-visible:outline-gold"
             :aria-label="`View ${item.product.title}`"
             @click="emit('close')"
@@ -128,13 +136,20 @@ async function removeItem(itemId: string) {
           <div class="flex-1 min-w-0">
             <h3 class="text-sm font-medium text-dark truncate">
               <router-link
-                :to="`/product/${item.product.slug}`"
+                :to="cartItemLink(item)"
                 class="hover:text-gold transition-colors focus-visible:outline-2 focus-visible:outline-gold"
                 @click="emit('close')"
               >
                 {{ item.product.title }}
               </router-link>
             </h3>
+            <p v-if="item.selected_color" class="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted">
+              <span
+                class="h-2.5 w-2.5 rounded-full border border-black/15"
+                :style="{ backgroundColor: inferColorHex(item.selected_color, imageForColor(item.product, item.selected_color)?.color_hex) }"
+              />
+              {{ item.selected_color }}
+            </p>
             <p class="text-sm font-semibold text-dark mt-1 tabular-nums"><span v-if="Number(item.product.effective_discount_percent ?? item.product.discount_percent) > 0" class="mr-2 font-normal text-muted line-through">K{{ item.product.price }}</span>K{{ item.product.sale_price ?? item.product.price }}</p>
             <div class="flex items-center gap-2 mt-2">
               <button

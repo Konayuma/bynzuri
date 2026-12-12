@@ -93,6 +93,15 @@ export const productService = {
     return response.data
   },
 
+  async updateProductImage(
+    slug: string,
+    imageId: string,
+    data: { color_name?: string; color_hex?: string; alt_text?: string; sort_order?: number; is_primary?: boolean },
+  ): Promise<ProductImage> {
+    const response = await api.patch(`/products/${slug}/images/${imageId}/`, data)
+    return response.data
+  },
+
   async deleteProductImage(slug: string, imageId: string): Promise<void> {
     await api.delete(`/products/${slug}/images/${imageId}/`)
   },
