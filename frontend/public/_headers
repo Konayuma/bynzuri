@@ -12,7 +12,5 @@
 
 /404-poster.webp
   Cache-Control: public, max-age=604800
-/404.gif
-  Cache-Control: public, max-age=604800
 /404.mp4
   Cache-Control: public, max-age=604800

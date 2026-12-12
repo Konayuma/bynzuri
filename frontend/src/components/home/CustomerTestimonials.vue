@@ -84,8 +84,8 @@ function onBackdropClick(event: MouseEvent) {
 .testimonials { background: #e5cbd0; padding: 88px 24px; color: #292022; }
 .testimonials-inner { max-width: 1280px; margin: auto; }
 .testimonials-heading { display: flex; align-items: end; justify-content: space-between; gap: 32px; margin-bottom: 36px; }
-.eyebrow { margin: 0 0 12px; color: #5f484d; font: 600 12px/1.4 Cinzel, serif; letter-spacing: .14em; text-transform: uppercase; }
-.testimonials h2 { font: 400 clamp(1.8rem, 3vw, 2.8rem)/1.2 Cinzel, serif; margin: 0; letter-spacing: -.02em; }
+.eyebrow { margin: 0 0 12px; color: #5f484d; font: 600 12px/1.4 'Cinzel Variable', serif; letter-spacing: .14em; text-transform: uppercase; }
+.testimonials h2 { font: 400 clamp(1.8rem, 3vw, 2.8rem)/1.2 'Cinzel Variable', serif; margin: 0; letter-spacing: -.02em; }
 .testimonials h2 em { font: 400 1.35em/.9 'Great Vibes', cursive; }
 .intro { max-width: 320px; margin: 0; color: #55423f; font-size: 15px; line-height: 1.6; }
 
@@ -94,14 +94,14 @@ function onBackdropClick(event: MouseEvent) {
 .story-image { display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 10px; overflow: hidden; background: #f4e5e8; cursor: zoom-in; }
 .story-image img { display: block; width: 100%; height: 100%; object-fit: contain; transition: transform 200ms ease; }
 .story-copy { display: flex; flex: 1; flex-direction: column; align-items: start; padding: 16px 8px 10px; }
-.story-copy h3 { font: 600 16px/1.35 Cinzel, serif; margin: 0 0 8px; }
+.story-copy h3 { font: 600 16px/1.35 'Cinzel Variable', serif; margin: 0 0 8px; }
 .story-copy p { font-size: 14px; line-height: 1.6; color: #5c4d4d; margin: 0; }
 .story-copy blockquote { margin: 0; }
 .story-copy blockquote p { color: #33282a; font-size: 15px; }
 .story-copy blockquote footer { margin-top: 6px; font-size: 13px; font-weight: 600; color: #5c4d4d; }
 .story-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: auto; padding-top: 8px; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .story-image:focus-visible, .story-link:focus-visible, .story-viewer-close:focus-visible { outline: 3px solid #80505b; outline-offset: 3px; }
-.testimonials-footer { margin: 30px 0 0; padding-top: 18px; border-top: 1px solid rgba(86, 57, 63, .25); color: #5f484d; font: 600 12px/1.4 Cinzel, serif; letter-spacing: .12em; text-transform: uppercase; text-align: right; }
+.testimonials-footer { margin: 30px 0 0; padding-top: 18px; border-top: 1px solid rgba(86, 57, 63, .25); color: #5f484d; font: 600 12px/1.4 'Cinzel Variable', serif; letter-spacing: .12em; text-transform: uppercase; text-align: right; }
 
 .story-viewer { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; border-radius: 14px; background: #faf6f2; max-width: min(92vw, 720px); max-height: 90dvh; overflow: visible; }
 .story-viewer::backdrop { background: rgba(31, 21, 23, .78); }

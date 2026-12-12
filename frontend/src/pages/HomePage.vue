@@ -17,7 +17,7 @@ async function loadProducts() {
   try {
     await productStore.fetchProducts()
     if (import.meta.env.MODE !== 'test') {
-      analyticsService.getRecommendations({ limit: 8 }).then(recs => {
+      analyticsService.getRecommendations({ limit: 8 }, productStore.products).then(recs => {
         if (recs.length > 0) personalizedOrder.value = recs
       }).catch(() => {})
     }
@@ -94,10 +94,10 @@ onMounted(loadProducts)
 </template>
 
 <style scoped>
-.stitch-landing { font-family: 'Public Sans', sans-serif; background: white; color: #1d1b20; }
-.font-felix { font-family: 'Cinzel', serif; letter-spacing: .08em; }
+.stitch-landing { font-family: 'Public Sans Variable', sans-serif; background: white; color: #1d1b20; }
+.font-felix { font-family: 'Cinzel Variable', serif; letter-spacing: .08em; }
 .font-sinfonietta { font-family: 'Great Vibes', cursive; font-weight: 400; letter-spacing: .02em; }
-.font-headline { font-family: 'Public Sans', sans-serif; }
+.font-headline { font-family: 'Public Sans Variable', sans-serif; }
 
 .trust-strip { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; gap: 12px 48px; margin: 0; padding: 16px 24px; list-style: none; background: #2a1d20; color: #fff7f3; font-size: 14px; line-height: 1.4; }
 .trust-strip li { display: flex; align-items: center; gap: 10px; }

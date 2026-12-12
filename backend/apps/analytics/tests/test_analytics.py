@@ -184,6 +184,13 @@ class TestAnalyticsAndLightweightML:
         res_sess = self.client.get('/api/analytics/recommendations/', {'session_id': 'live_visitor', 'limit': 2})
         assert res_sess.status_code == status.HTTP_200_OK
         assert res_sess.data['results'][0]['slug'] == self.p2.slug
+        compact = self.client.get('/api/analytics/recommendations/', {
+            'session_id': 'live_visitor', 'limit': 2, 'known': str(self.p2.pk),
+        }).data
+        assert compact['ids'][0] == str(self.p2.pk)
+        assert [row['id'] for row in compact['results']] == [
+            pk for pk in compact['ids'] if pk != str(self.p2.pk)
+        ]
 
     def test_thompson_sampling_bandit_ranking_prioritizes_proven_in_stock_items(self):
         ProductBanditStat.objects.create(

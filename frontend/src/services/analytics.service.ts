@@ -151,15 +151,19 @@ export const analyticsService = {
   trackEvent,
   flushEvents: flushAnalyticsEvents,
 
-  async getRecommendations(params?: { product?: string; limit?: number }): Promise<Product[]> {
+  async getRecommendations(params?: { product?: string; limit?: number }, knownProducts?: Product[]): Promise<Product[]> {
     const client = getAccessToken() ? api : publicApi
-    const response = await client.get<{ results: Product[] }>('/analytics/recommendations/', {
+    const response = await client.get<{ ids?: string[]; results: Product[] }>('/analytics/recommendations/', {
       params: {
         ...params,
+        known: knownProducts?.slice(0, 12).map(product => product.id).join(','),
         session_id: getAnalyticsSessionId(),
       },
     })
-    return response.data?.results || []
+    const products = response.data?.results || []
+    if (!response.data?.ids || !knownProducts) return products
+    const byId = new Map([...knownProducts, ...products].map(product => [product.id, product]))
+    return response.data.ids.flatMap(id => byId.get(id) ?? [])
   },
 
   async getSessionInsight(): Promise<SessionInsight> {

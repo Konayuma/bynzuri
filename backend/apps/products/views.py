@@ -59,7 +59,7 @@ class ProductViewSet(PublicCacheMixin, viewsets.ModelViewSet):
         today = timezone.localdate()
         queryset = queryset.annotate(campaign_discount=Coalesce(Subquery(SaleCampaign.objects.filter(pk=1, enabled=True, starts_on__lte=today, ends_on__gte=today).values('percent')[:1]), Value(0, output_field=decimal)))
         amount = ExpressionWrapper(F('price') * (Value(100) - Greatest(F('discount_percent'), F('store_discount'), F('campaign_discount'))) / Value(100), output_field=DecimalField(max_digits=12, decimal_places=4))
-        return queryset.annotate(effective_price=Round(amount, 2))
+        return queryset.alias(effective_price=Round(amount, 2))
 
     def admin_list(self, request):
         return self.list(request)

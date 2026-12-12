@@ -232,7 +232,7 @@ onUnmounted(() => {
   max-width: 520px;
 }
 .story-eyebrow {
-  font: 600 12px 'Cinzel', serif;
+  font: 600 12px 'Cinzel Variable', serif;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   margin-bottom: 18px;
@@ -252,7 +252,7 @@ onUnmounted(() => {
   min-height: 212px;
 }
 .story-kicker {
-  font: 600 12px 'Cinzel', serif;
+  font: 600 12px 'Cinzel Variable', serif;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   display: flex;
@@ -261,7 +261,7 @@ onUnmounted(() => {
   margin-bottom: 10px;
 }
 .story-step-title {
-  font: 500 20px/1.3 'Cinzel', serif;
+  font: 500 20px/1.3 'Cinzel Variable', serif;
   letter-spacing: 0.01em;
   margin: 0;
 }
@@ -279,7 +279,7 @@ onUnmounted(() => {
   letter-spacing: 0;
 }
 .story-copy h1 {
-  font: 400 clamp(2.2rem, 4vw, 4rem)/1.13 'Cinzel', serif;
+  font: 400 clamp(2.2rem, 4vw, 4rem)/1.13 'Cinzel Variable', serif;
   letter-spacing: -0.025em;
   margin: 0;
 }
@@ -311,7 +311,7 @@ onUnmounted(() => {
   background: #302324;
   color: #fff9f5;
   padding: 14px 24px;
-  font: 600 12px 'Cinzel', serif;
+  font: 600 12px 'Cinzel Variable', serif;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s;
@@ -330,7 +330,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  font: 600 12px 'Cinzel', serif;
+  font: 600 12px 'Cinzel Variable', serif;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #302324;
@@ -354,7 +354,7 @@ onUnmounted(() => {
 }
 .story-watermark {
   position: absolute;
-  font: 600 clamp(4.5rem, 10vw, 9rem) 'Cinzel', serif;
+  font: 600 clamp(4.5rem, 10vw, 9rem) 'Cinzel Variable', serif;
   letter-spacing: 0.1em;
   opacity: 0.09;
 }
@@ -394,7 +394,7 @@ onUnmounted(() => {
   border: 1px solid rgba(48, 35, 36, 0.2);
   background: rgba(255, 255, 255, 0.45);
   color: #473438;
-  font: 600 12px 'Cinzel', serif;
+  font: 600 12px 'Cinzel Variable', serif;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   transition: background 0.18s, border-color 0.18s, color 0.18s;

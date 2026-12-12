@@ -1,6 +1,6 @@
 import json
-from django.db.models import DecimalField, ExpressionWrapper, F, Subquery, Value
-from django.db.models.functions import Coalesce, Greatest, Round
+from django.db.models import DecimalField, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import permissions, status, throttling, views
 from rest_framework.parsers import BaseParser, JSONParser
@@ -57,11 +57,7 @@ def _annotated_active_products():
             Value(0, output_field=decimal),
         )
     )
-    amount = ExpressionWrapper(
-        F('price') * (Value(100) - Greatest(F('discount_percent'), F('store_discount'), F('campaign_discount'))) / Value(100),
-        output_field=DecimalField(max_digits=12, decimal_places=4),
-    )
-    return queryset.annotate(effective_price=Round(amount, 2))
+    return queryset
 
 
 class EventIngestView(views.APIView):
@@ -128,13 +124,20 @@ class RecommendationsView(views.APIView):
             limit = 4
 
         products = recommend_product_ids(
-            _annotated_active_products(),
+            Product.objects.filter(is_active=True).only('id', 'stock'),
             product_slug=product_slug,
             session_id=session_id,
             user=request.user,
             limit=limit,
         )
-        data = ProductListSerializer(products, many=True, context={'request': request}).data
+        ids = [str(product.pk) for product in products]
+        known = set(request.query_params.get('known', '').split(',')[:12])
+        missing = [pk for pk in ids if pk not in known]
+        details = _annotated_active_products().in_bulk(missing)
+        ordered = [details[product.pk] for product in products if product.pk in details]
+        data = ProductListSerializer(ordered, many=True, context={'request': request}).data
+        if 'known' in request.query_params:
+            return Response({'ids': ids, 'results': data})
         return Response({'results': data})
 
 

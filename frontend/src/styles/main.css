@@ -1,3 +1,6 @@
+@import "@fontsource-variable/cinzel";
+@import "@fontsource-variable/public-sans";
+@import "@fontsource/great-vibes/400.css";
 @import "tailwindcss";
 
 @theme {
@@ -20,8 +23,8 @@
   --color-nzuri-star-yellow: #FFE600;
   --color-nzuri-dark-text: #212529;
 
-  --font-heading: 'Cinzel', serif;
-  --font-body: 'Public Sans', sans-serif;
+  --font-heading: 'Cinzel Variable', serif;
+  --font-body: 'Public Sans Variable', sans-serif;
 
   --radius-sm: 14px;
   --radius-md: 16px;
@@ -31,7 +34,7 @@
 
 @layer utilities {
   .font-nzuri-interface {
-    font-family: 'Public Sans', sans-serif;
+    font-family: 'Public Sans Variable', sans-serif;
     letter-spacing: -0.01em;
   }
 }
