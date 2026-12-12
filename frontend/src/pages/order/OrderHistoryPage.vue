@@ -5,6 +5,8 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import { Package } from '@lucide/vue'
 import type { Order } from '@/types'
 
+const page = ref(1)
+const hasNext = ref(false)
 const orders = ref<Order[]>([])
 const loading = ref(true)
 const error = ref(false)
@@ -31,12 +33,18 @@ async function loadOrders() {
   loading.value = true
   error.value = false
   try {
-    orders.value = await orderService.getOrders()
+    const data = await orderService.getOrders(page.value)
+    orders.value = data.results
+    hasNext.value = Boolean(data.next)
   } catch {
     error.value = true
   } finally {
     loading.value = false
   }
+}
+function changePage(offset: number) {
+  page.value += offset
+  void loadOrders()
 }
 onMounted(loadOrders)
 </script>
@@ -107,6 +115,11 @@ onMounted(loadOrders)
           </router-link>
         </div>
       </div>
+      <nav v-if="page > 1 || hasNext" aria-label="Order history pages" class="flex items-center justify-between gap-3">
+        <BaseButton variant="outline" :disabled="page === 1" @click="changePage(-1)">Previous</BaseButton>
+        <span>Page {{ page }}</span>
+        <BaseButton variant="outline" :disabled="!hasNext" @click="changePage(1)">Next</BaseButton>
+      </nav>
     </div>
   </div>
 </template>

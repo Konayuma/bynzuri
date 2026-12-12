@@ -8,8 +8,7 @@ from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from .models import Order, OrderItem
 from apps.cart.models import Cart
-from apps.products.models import Product, StoreDiscount, SaleCampaign
-from django.utils import timezone
+from apps.products.models import Product, apply_current_discounts
 from .serializers import OrderListSerializer, OrderCreateSerializer, AdminOrderSerializer, OrderStatusUpdateSerializer
 from .services import OrderTransitionError, transition_order
 
@@ -19,6 +18,10 @@ class OrderListCreateView(views.APIView):
 
     def get(self, request):
         orders = Order.objects.filter(user=request.user).prefetch_related('items')
+        if 'page' in request.query_params:
+            paginator = PageNumberPagination()
+            page = paginator.paginate_queryset(orders.order_by('-created_at', '-id'), request, view=self)
+            return paginator.get_paginated_response(OrderListSerializer(page, many=True).data)
         serializer = OrderListSerializer(orders, many=True)
         return Response(serializer.data)
 
@@ -53,12 +56,7 @@ class OrderListCreateView(views.APIView):
             # Validate every line before changing any stock.
             products = {p.id: p for p in Product.objects.select_for_update().filter(
                 id__in=[item.product_id for item in cart_items]).order_by('id')}
-            store_discount = StoreDiscount.objects.filter(pk=1).values_list('percent', flat=True).first() or 0
-            today = timezone.localdate()
-            campaign_discount = SaleCampaign.objects.filter(pk=1, enabled=True, starts_on__lte=today, ends_on__gte=today).values_list('percent', flat=True).first() or 0
-            for product in products.values():
-                product.store_discount = store_discount
-                product.campaign_discount = campaign_discount
+            apply_current_discounts(products.values())
             desired_by_product = {}
             for item in cart_items:
                 desired_by_product[item.product_id] = desired_by_product.get(item.product_id, 0) + item.quantity

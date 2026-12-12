@@ -72,7 +72,7 @@ export const useProductStore = defineStore('product', () => {
     relatedProducts.value = []
     if (!categorySlug) return
     try {
-      const data = await productService.getProducts({ category: categorySlug, page_size: 4 } as Parameters<typeof productService.getProducts>[0])
+      const data = await productService.getProducts({ category: categorySlug, page_size: 4 })
       if (request === relatedRequest) relatedProducts.value = data.results.slice(0, 4)
     } catch {
       if (request === relatedRequest) relatedProducts.value = []

@@ -23,6 +23,22 @@ class TestCartAPI:
         assert response.status_code == status.HTTP_200_OK
         assert 'items' in response.data
 
+    def test_cart_query_count_is_independent_of_item_count(self, user, django_assert_num_queries):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.force_authenticate(user=user)
+        cart = Cart.objects.create(user=user)
+        CartItem.objects.create(cart=cart, product=self.product, quantity=2)
+        with CaptureQueriesContext(connection) as first:
+            response = self.client.get('/api/cart/')
+        assert response.data['subtotal'] == Decimal('100')
+        product = Product.objects.create(title='Second', slug='second', price=10, stock=5)
+        CartItem.objects.create(cart=cart, product=product, quantity=1)
+        with django_assert_num_queries(len(first)):
+            response = self.client.get('/api/cart/')
+        assert response.data['total'] == Decimal('110')
+
     def test_add_to_cart(self, user):
         self.client.force_authenticate(user=user)
         response = self.client.post('/api/cart/add/', {

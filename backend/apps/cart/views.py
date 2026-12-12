@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import Sum
 from .models import Cart, CartItem
-from apps.products.models import Product
+from apps.products.models import Product, apply_current_discounts
 from .serializers import (
     CartSerializer, CartItemSerializer,
     CartItemCreateSerializer, CartItemUpdateSerializer,
@@ -20,6 +20,8 @@ def get_or_create_cart(user):
 
 def _prefetch_cart_items(cart):
     cart_items_qs = cart.items.select_related('product', 'product__category').prefetch_related('product__images').all()
+    if cart_items_qs:
+        apply_current_discounts(item.product for item in cart_items_qs)
     cart._prefetched_objects_cache = getattr(cart, '_prefetched_objects_cache', {})
     cart._prefetched_objects_cache['items'] = cart_items_qs
     return cart

@@ -1,4 +1,5 @@
 from rest_framework import viewsets, filters, decorators, permissions, views, status, serializers
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
@@ -20,7 +21,13 @@ class SalePriceOrderingFilter(filters.OrderingFilter):
         return [('effective_price' if field == 'price' else '-effective_price' if field == '-price' else field) for field in ordering] if ordering else ordering
 
 
+class ProductPagination(PageNumberPagination):
+    page_size_query_param = "page_size"
+    max_page_size = 12
+
+
 class ProductViewSet(PublicCacheMixin, viewsets.ModelViewSet):
+    pagination_class = ProductPagination
     public_cache_actions = ('list', 'retrieve', 'best_sellers', 'new_arrivals')
     queryset = Product.objects.filter(is_active=True).select_related('category').prefetch_related('images')
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, SalePriceOrderingFilter]

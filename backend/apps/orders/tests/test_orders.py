@@ -221,6 +221,16 @@ class TestOrderCreation:
         response = self.client.get('/api/orders/')
         assert response.status_code == status.HTTP_200_OK
 
+    def test_order_history_pages(self, user):
+        self.client.force_authenticate(user=user)
+        Order.objects.bulk_create([Order(user=user, total_amount=10, grand_total=10) for _ in range(13)])
+        first = self.client.get('/api/orders/', {'page': 1}).data
+        second = self.client.get('/api/orders/', {'page': 2}).data
+        assert first['count'] == 13
+        assert len(first['results']) == 12
+        assert len(second['results']) == 1
+        assert second['results'][0]['id'] not in {order['id'] for order in first['results']}
+
     def test_order_detail(self, user):
         self.client.force_authenticate(user=user)
         self._setup_cart(user)

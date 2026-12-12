@@ -7,7 +7,7 @@ vi.mock('@/services/order.service', () => ({ orderService: { getOrders: vi.fn() 
 
 describe('order history loading', () => {
   it('shows an error and retries instead of reporting an empty history', async () => {
-    vi.mocked(orderService.getOrders).mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce([])
+    vi.mocked(orderService.getOrders).mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ results: [], count: 0, next: null, previous: null })
     const wrapper = mount(OrderHistoryPage)
     expect(wrapper.get('[role=status]').text()).toContain('Loading your orders')
     await flushPromises()

@@ -25,6 +25,7 @@ export const productService = {
     return (await api.put('/products/store-discount/', { percent })).data
   },
   async getProducts(params?: {
+    page_size?: number
     page?: number
     search?: string
     category?: string

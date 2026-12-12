@@ -63,7 +63,7 @@ describe('AccountPage', () => {
     vi.clearAllMocks()
     vi.mocked(addressService.getAddresses).mockResolvedValue([])
     vi.mocked(orderService.getProvinces).mockResolvedValue([{ id: 'p-1', name: 'Lusaka' }])
-    vi.mocked(orderService.getOrders).mockResolvedValue([])
+    vi.mocked(orderService.getOrders).mockResolvedValue({ results: [], count: 0, next: null, previous: null })
   })
 
   it('renders profile details, verified badge, recent orders, and security links', async () => {
@@ -129,7 +129,7 @@ describe('AccountPage', () => {
 
   it('keeps the profile visible if an order or address entry is missing', async () => {
     vi.mocked(addressService.getAddresses).mockResolvedValueOnce([null] as never)
-    vi.mocked(orderService.getOrders).mockResolvedValueOnce([null] as never)
+    vi.mocked(orderService.getOrders).mockResolvedValueOnce({ results: [null], count: 1 } as never)
     vi.mocked(orderService.getProvinces).mockResolvedValueOnce([null] as never)
     const { wrapper } = await mountAccount()
     expect(wrapper.text()).toContain('Welcome, Monica')

@@ -37,6 +37,7 @@ const profileForm = ref({
 })
 
 // Recent orders state
+const orderCount = ref(0)
 const recentOrders = ref<Order[]>([])
 const loadingOrders = ref(true)
 const ordersError = ref(false)
@@ -188,11 +189,13 @@ async function loadOrders() {
   ordersError.value = false
   ordersIncomplete.value = false
   try {
-    const data = await orderService.getOrders()
+    const { results: data, count } = await orderService.getOrders()
     if (!Array.isArray(data)) throw new Error('Invalid order response')
     recentOrders.value = data.filter(order => order && typeof order.id === 'string' && order.id.length > 0)
+    orderCount.value = count
     ordersIncomplete.value = recentOrders.value.length !== data.length
   } catch {
+    orderCount.value = 0
     recentOrders.value = []
     ordersError.value = true
   } finally {
@@ -384,7 +387,7 @@ onMounted(async () => {
           <!-- Quick stats -->
           <div class="grid grid-cols-3 gap-2 border-y border-primary/20 py-3.5 mb-4 text-center">
             <router-link to="/account/orders" class="rounded-xl p-1.5 hover:bg-primary/15 transition-colors">
-              <span class="block text-base font-semibold text-dark tabular-nums">{{ loadingOrders ? '–' : recentOrders.length }}</span>
+              <span class="block text-base font-semibold text-dark tabular-nums">{{ loadingOrders ? '–' : orderCount }}</span>
               <span class="block text-[11px] text-muted">Orders</span>
             </router-link>
             <a href="#saved-addresses" class="rounded-xl p-1.5 hover:bg-primary/15 transition-colors">

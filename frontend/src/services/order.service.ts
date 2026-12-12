@@ -22,8 +22,8 @@ export const orderService = {
     return response.data
   },
 
-  async getOrders(): Promise<Order[]> {
-    const response = await api.get('/orders/')
+  async getOrders(page = 1): Promise<PaginatedResponse<Order>> {
+    const response = await api.get('/orders/', { params: { page } })
     return response.data
   },
 

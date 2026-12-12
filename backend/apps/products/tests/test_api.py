@@ -39,6 +39,8 @@ class TestProductAPI:
         response = self.client.get(self.list_url)
         assert len(response.data['results']) == 12
         assert response.data['count'] >= 16
+        assert len(self.client.get(self.list_url, {'page_size': 4}).data['results']) == 4
+        assert len(self.client.get(self.list_url, {'page_size': 100}).data['results']) == 12
 
     def test_filter_by_category(self):
         cat2 = Category.objects.create(name='Oils', slug='oils')

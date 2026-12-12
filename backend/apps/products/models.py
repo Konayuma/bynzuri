@@ -24,6 +24,15 @@ class SaleCampaign(models.Model):
     show_banner = models.BooleanField(default=True)
 
 
+def apply_current_discounts(products):
+    store_discount = StoreDiscount.objects.filter(pk=1).values_list('percent', flat=True).first() or 0
+    today = timezone.localdate()
+    campaign_discount = SaleCampaign.objects.filter(pk=1, enabled=True, starts_on__lte=today, ends_on__gte=today).values_list('percent', flat=True).first() or 0
+    for product in products:
+        product.store_discount = store_discount
+        product.campaign_discount = campaign_discount
+
+
 class Product(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     category = models.ForeignKey(
