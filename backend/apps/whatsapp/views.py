@@ -1,5 +1,5 @@
 import logging
-from rest_framework import views, status, permissions
+from rest_framework import views, status, permissions, throttling
 from rest_framework.response import Response
 
 from .models import WhatsAppMessage
@@ -81,8 +81,13 @@ class MessageHistoryView(views.APIView):
         return Response(result)
 
 
+class WebhookThrottle(throttling.AnonRateThrottle):
+    scope = 'whatsapp_webhook'
+
+
 class WebhookView(views.APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [WebhookThrottle]
 
     def post(self, request):
         serializer = WebhookSerializer(data=request.data)

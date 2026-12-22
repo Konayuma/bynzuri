@@ -160,7 +160,12 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.UserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '100/hour',
+        # Mobile networks put many customers behind one address, so browsing needs headroom.
+        # Sensitive endpoints have their own limits below.
+        'anon': '1000/hour',
+        'auth': '100/hour',
+        'login_account': '20/hour',
+        'whatsapp_webhook': '100/hour',
         'user': '1000/hour',
         'email_verification': '30/hour',
         'password_reset': '15/hour',

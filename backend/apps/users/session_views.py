@@ -9,11 +9,12 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework import permissions, status, views
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.exceptions import TokenError, InvalidToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from .models import EmailVerification, User
+from .throttles import AuthThrottle, LoginAccountThrottle
 from .views import SIGNUP_PASSWORD_MAX_AGE, SIGNUP_PASSWORD_SALT
 
 COOKIE = 'bynzuri_refresh'
@@ -37,8 +38,14 @@ class CsrfView(views.APIView):
 
 @method_decorator(csrf_protect, name='dispatch')
 class CookieTokenView(TokenObtainPairView):
+    throttle_classes = [AuthThrottle, LoginAccountThrottle]
+
     def post(self, request, *args, **kwargs):
-        response = super().post(request, *args, **kwargs)
+        try:
+            response = super().post(request, *args, **kwargs)
+        except AuthenticationFailed:
+            LoginAccountThrottle.record_failure(request, self)
+            raise
         if response.status_code == 200:
             set_refresh(response, response.data.pop('refresh'))
         return response
@@ -91,7 +98,7 @@ def issue_session_response(user):
 class CompleteSignupView(views.APIView):
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [AuthThrottle]
 
     def post(self, request):
         setup_token = str(request.data.get('setup_token', '')).strip()
@@ -170,7 +177,7 @@ def verify_google_id_token(credential: str) -> dict | None:
 class GoogleAuthView(views.APIView):
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [AuthThrottle]
 
     def post(self, request):
         if not settings.GOOGLE_CLIENT_ID:

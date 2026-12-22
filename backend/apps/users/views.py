@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from .serializers import UserSerializer, RegisterSerializer, AddressSerializer, SupportInquirySerializer
 from .models import User, Address, EmailVerification, PasswordResetRequest
 from .password_reset import issue_password_reset, token_generator, RESEND_DELAY as PASSWORD_RESET_DELAY
+from .throttles import AuthThrottle
 from .verification import issue_code, code_for, RESEND_DELAY, MAX_ATTEMPTS
 
 
@@ -32,6 +33,7 @@ SIGNUP_PASSWORD_MAX_AGE = 30 * 60
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [AuthThrottle]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -136,6 +138,7 @@ class ForgotPasswordView(generics.GenericAPIView):
 
 class ResetPasswordView(generics.GenericAPIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [AuthThrottle]
 
     def post(self, request):
         uid = request.data.get('uid', '')
