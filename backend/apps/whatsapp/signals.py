@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.db import transaction
@@ -11,7 +12,7 @@ def notify_order_status_change(sender, instance, created, **kwargs):
     if created:
         return
 
-    if not instance.phone:
+    if not settings.WHATSAPP_NOTIFICATIONS_ENABLED or not instance.phone:
         return
 
     templates = {

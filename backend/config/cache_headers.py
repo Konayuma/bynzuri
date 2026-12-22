@@ -6,7 +6,7 @@ cart, orders, payments, admin — is marked private and never stored, unless a
 view chose its own Cache-Control.
 
 Prices and stock in a cached catalogue response can be up to a few minutes
-old. That is acceptable for browsing because the cart and order endpoints are
+old (longer for changes made outside the web process, see catalog_cache). That is acceptable for browsing because the cart and order endpoints are
 never cached and order creation re-checks stock and price under a row lock.
 """
 from django.utils.cache import patch_cache_control, patch_vary_headers

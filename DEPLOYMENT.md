@@ -21,7 +21,7 @@ python manage.py generate_image_variants
 
 Objects already in R2 keep the cache headers they were uploaded with; the R2 public domain's Cloudflare cache settings still apply to them.
 
-Public catalogue responses (`/api/products/`, product detail, best sellers, new arrivals, the sale banner) send `Cache-Control: public, max-age=60, stale-while-revalidate=120`, and `/api/categories/` sends five minutes. Requests with an `Authorization` header, and all other API responses (account, cart, orders, payments, admin), are `private, no-store`. Browsing can show a price or stock level up to about three minutes old; the cart is never cached and order creation re-checks stock and price. Storefront static files follow `frontend/public/_headers`: fingerprinted `/assets/*` for a year, `/images/*` for a week.
+Public catalogue responses (`/api/products/`, product detail, best sellers, new arrivals, the sale banner) send `Cache-Control: public, max-age=60, stale-while-revalidate=120`, and `/api/categories/` sends five minutes. Requests with an `Authorization` header, and all other API responses (account, cart, orders, payments, admin), are `private, no-store`. The API also keeps these responses, delivery options and product-page suggestions in memory for up to five minutes, and drops them as soon as the web process changes a product, discount, category or delivery option. Browsing can show a price or stock level up to about three minutes old, or about eight if it was changed outside the web process (a cron job or shell); the cart is never cached and order creation re-checks stock and price. Storefront static files follow `frontend/public/_headers`: fingerprinted `/assets/*` for a year, `/images/*` for a week.
 
 ## 2. Deploy the API on Render
 
@@ -40,7 +40,7 @@ Connect the repository to Render and create a Blueprint from the root `render.ya
 
 `REQUIRE_PERSISTENT_MEDIA=true` in the Blueprint makes missing R2 configuration a startup error instead of silently losing uploads on Render's ephemeral filesystem. Configure DNS and public access for the R2 domain before relying on uploaded images. Use the provider's dashboard to set secret variables, and never add them to Vite or Git.
 
-The build installs requirements and collects static files. The start script runs migrations and then starts Gunicorn; `/api/health/` checks the database. This works on a single instance, including plans without a pre-deploy command. For multiple instances, move migrations to a single paid Render pre-deploy command and remove them from the per-instance start command to avoid concurrent migrations. Test and back up the database before deploying schema changes.
+The build installs requirements and collects static files. The start script runs migrations and then starts Gunicorn; `/api/health/` confirms the web process is up without using the database, so a database outage does not make Render restart the app; `/api/health/db/` checks the database. This works on a single instance, including plans without a pre-deploy command. For multiple instances, move migrations to a single paid Render pre-deploy command and remove them from the per-instance start command to avoid concurrent migrations. Test and back up the database before deploying schema changes.
 
 The production database is separate from local SQLite. Initialize an empty production database deliberately from a Render shell (or a trusted environment with the same variables):
 
@@ -67,7 +67,7 @@ Set the API URL for every Pages environment you actually deploy; preview deploym
 
 ## 4. Verify before serving customers
 
-- Visit the Render `/api/health/` URL and Django `/admin/`; verify the admin's static assets load.
+- Visit the Render `/api/health/` and `/api/health/db/` URLs and Django `/admin/`; verify the admin's static assets load.
 - Open a Pages deep link such as `/product/growth-elixir` directly and on refresh. Check the browser network panel for HTTPS API requests and CORS errors.
 - Verify public catalog/search, admin login and roles, saved addresses, stock, checkout, and payment callbacks with test credentials before enabling live payments. Configure Lenco separately (`LENCO_API_KEY` and provider webhook settings); never put provider secrets in Pages.
 
@@ -87,7 +87,8 @@ Verify the Neon project region supports Functions, test an unauthorized function
 ## Known launch work
 
 - Registration verification, password reset links, and customer support inquiries all use the scheduled Resend sender described below.
-- WhatsApp notifications use Celery and Redis. Provision a Redis-compatible broker and a separate Celery worker with matching environment variables and `MICHOWAPI_API_KEY` if those notifications are required; the Blueprint defines only the web service. Without a worker, queued notifications are not delivered.
+- WhatsApp notifications use Celery and Redis. Provision a Redis-compatible broker and a separate Celery worker with matching environment variables and `MICHOWAPI_API_KEY` if those notifications are required; the Blueprint defines only the web service. Without a worker, queued notifications are not delivered. If `CELERY_BROKER_URL` is not set, notifications are skipped, because trying to queue them would block the request.
+- `render.yaml` defines `bynzuri-daily-analytics`, a separately billed cron service that retrains recommendations and customer segments and deletes analytics events older than 180 days. Product popularity counters are also rebuilt only by this job. Without it, use the retrain button on the admin dashboard; that button does not delete old events.
 - Payment-provider credentials, webhook configuration, production domain ownership, transactional email, stock levels, and existing data migration must be handled in the relevant provider dashboards. These cannot be verified from repository configuration alone.
 
 ### Customer sessions and unpaid-order expiry

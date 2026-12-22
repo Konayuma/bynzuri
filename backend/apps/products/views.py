@@ -9,6 +9,7 @@ from django.utils import timezone
 from .models import Product, ProductImage, StoreDiscount, SaleCampaign
 from .filters import ProductFilter
 from config.cache_headers import CATALOG_CACHE, PublicCacheMixin, apply_public_cache
+from config.catalog_cache import CachedReadMixin, cached_payload, cached_view
 from .serializers import (
     ProductListSerializer, ProductDetailSerializer, ProductCreateSerializer,
     ProductImageSerializer, ProductImageCreateSerializer, ProductImageUpdateSerializer,
@@ -26,7 +27,7 @@ class ProductPagination(PageNumberPagination):
     max_page_size = 12
 
 
-class ProductViewSet(PublicCacheMixin, viewsets.ModelViewSet):
+class ProductViewSet(PublicCacheMixin, CachedReadMixin, viewsets.ModelViewSet):
     pagination_class = ProductPagination
     public_cache_actions = ('list', 'retrieve', 'best_sellers', 'new_arrivals')
     queryset = Product.objects.filter(is_active=True).select_related('category').prefetch_related('images')
@@ -62,15 +63,18 @@ class ProductViewSet(PublicCacheMixin, viewsets.ModelViewSet):
         return queryset.alias(effective_price=Round(amount, 2))
 
     def admin_list(self, request):
-        return self.list(request)
+        # Skip the shared cache: managers must always see the current rows.
+        return viewsets.ModelViewSet.list(self, request)
 
     @decorators.action(detail=False)
+    @cached_view
     def best_sellers(self, request):
         products = self.get_queryset().filter(rating__gte=4)[:8]
         serializer = self.get_serializer(products, many=True)
         return Response(serializer.data)
 
     @decorators.action(detail=False)
+    @cached_view
     def new_arrivals(self, request):
         products = self.get_queryset()[:8]
         serializer = self.get_serializer(products, many=True)
@@ -112,9 +116,9 @@ class SaleCampaignView(views.APIView):
         return [permissions.IsAdminUser() if self.request.method == 'PUT' or self.request.query_params.get('admin') == '1' else permissions.AllowAny()]
 
     def get(self, request):
-        response = self._get(request)
         if request.query_params.get('admin') == '1':
-            return response
+            return self._get(request)
+        response = Response(cached_payload('sale-campaign', lambda: self._get(request).data))
         return apply_public_cache(request, response, **CATALOG_CACHE)
 
     def _get(self, request):

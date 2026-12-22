@@ -9,11 +9,16 @@ from django.test import TestCase, override_settings
 class DeploymentSettingsTests(TestCase):
     @override_settings(ALLOWED_HOSTS=['testserver'], SECURE_SSL_REDIRECT=True,
                        SECURE_REDIRECT_EXEMPT=[r'^api/health/$'])
-    def test_health_checks_database_without_https_redirect_or_leaking_errors(self):
-        response = self.client.get('/api/health/')
-        self.assertEqual(response.status_code, 200)
-        with patch('config.urls.connection.cursor', side_effect=Exception('private database details')):
+    def test_health_does_not_redirect_or_use_the_database(self):
+        with patch('config.urls.connection.cursor', side_effect=Exception('database is down')), self.assertNumQueries(0):
             response = self.client.get('/api/health/')
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(ALLOWED_HOSTS=['testserver'], SECURE_SSL_REDIRECT=False)
+    def test_database_health_reports_failure_without_leaking_errors(self):
+        self.assertEqual(self.client.get('/api/health/db/').status_code, 200)
+        with patch('config.urls.connection.cursor', side_effect=Exception('private database details')):
+            response = self.client.get('/api/health/db/')
         self.assertEqual(response.status_code, 503)
         self.assertNotIn('private database details', response.content.decode())
 
@@ -33,6 +38,8 @@ from django.conf import settings
 from django.core.files.storage import storages
 assert settings.DATABASES['default']['OPTIONS']['sslmode'] == 'require'
 assert settings.DATABASES['default']['OPTIONS']['channel_binding'] == 'require'
+assert settings.DATABASES['default']['OPTIONS']['tcp_user_timeout'] == 30000
+assert settings.DATABASES['default']['CONN_MAX_AGE'] == 3600
 assert 'api.example.com' in settings.ALLOWED_HOSTS
 assert storages['default'].url('products/item.png') == 'https://media.example.com/products/item.png'
 """

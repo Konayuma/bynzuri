@@ -5,6 +5,8 @@ import json
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -106,6 +108,9 @@ class TestAnalyticsAndLightweightML:
         assert res.status_code == status.HTTP_202_ACCEPTED
         assert res.data['recorded'] == 4
 
+        # Counters are rebuilt from the event log by the training job, not on every request.
+        assert not ProductBanditStat.objects.exists()
+        train_all_models()
         stat = ProductBanditStat.objects.get(product=self.p1)
         assert stat.clicks == 1
         assert stat.views == 1
@@ -127,6 +132,7 @@ class TestAnalyticsAndLightweightML:
             content_type='text/plain',
         )
         assert res_beacon.status_code == status.HTTP_202_ACCEPTED
+        train_all_models()
         assert ProductBanditStat.objects.get(product=self.p2).clicks == 1
 
     def test_kmeans_plusplus_and_rfm_customer_segmentation(self):
@@ -279,13 +285,38 @@ class TestAnalyticsAndLightweightML:
         assert ml['top_searches'][0] == {'query': 'chebe', 'count': 1}
         assert ml['bandit_leaders'][0]['slug'] == self.p2.slug
 
-        # Stale models (>= 15 min) automatically retrain on dashboard load without manual button click
-        stale_time = timezone.now() - timedelta(minutes=16)
+        # Loading the dashboard never retrains, however old the models are; the daily job does.
+        stale_time = timezone.now() - timedelta(days=2)
         PropensityModelState.objects.filter(pk=1).update(trained_at=stale_time)
         buyer = User.objects.create_user(username='auto_b', email='auto_b@test.com', password='pw', role='customer')
         self._create_paid_order(buyer, '200.00', self.p1)
 
         auto_res = self.client.get('/api/dashboard/', {'days': 30})
         assert auto_res.status_code == status.HTTP_200_OK
+        assert PropensityModelState.objects.get(pk=1).trained_at == stale_time
+        assert not CustomerSegment.objects.filter(user=buyer).exists()
+
+        call_command('train_analytics')
         assert CustomerSegment.objects.filter(user=buyer).exists()
-        assert PropensityModelState.objects.get(pk=1).trained_at > stale_time
+
+    def test_event_batch_uses_a_fixed_number_of_queries(self):
+        events = [{'event_type': 'product_click', 'product_id': str(p.pk)} for p in (self.p1, self.p2, self.p3)]
+        events.append({'event_type': 'product_view', 'product_slug': self.p1.slug})
+        events.append({'event_type': 'product_view', 'product_slug': 'no-such-product'})
+        with CaptureQueriesContext(connection) as queries:
+            res = self.client.post('/api/analytics/events/', {'session_id': 'sess_batch', 'events': events}, format='json')
+        assert res.data['recorded'] == 5
+        assert len(queries) <= 2
+        assert UserEvent.objects.filter(product=self.p1).count() == 2
+        assert UserEvent.objects.filter(product=None).count() == 1
+
+    def test_product_page_recommendations_are_cached_until_a_product_changes(self):
+        params = {'product': self.p1.slug, 'limit': 2}
+        first = self.client.get('/api/analytics/recommendations/', params).data
+        with CaptureQueriesContext(connection) as queries:
+            assert self.client.get('/api/analytics/recommendations/', params).data == first
+        assert len(queries) == 0
+        self.p2.is_active = False
+        self.p2.save()
+        slugs = [row['slug'] for row in self.client.get('/api/analytics/recommendations/', params).data['results']]
+        assert self.p2.slug not in slugs

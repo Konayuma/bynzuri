@@ -1,5 +1,5 @@
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.db.models import Avg, Sum, Count, F, DecimalField, ExpressionWrapper
@@ -7,7 +7,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework import views, permissions
 from rest_framework.response import Response
-from apps.analytics.ml import bandit_score, train_all_models
+from apps.analytics.ml import ELIGIBLE_ORDER_STATUSES, bandit_score
 from apps.analytics.models import (
     CustomerSegment,
     ProductBanditStat,
@@ -22,20 +22,9 @@ from apps.users.models import User
 SEGMENT_LABELS = dict(CustomerSegment.SEGMENT_CHOICES)
 
 
-AUTO_REFRESH_INTERVAL = timedelta(minutes=15)
-
-
-def _build_ml_insights(start_date, today, period_orders_count: int) -> dict:
-    # Automatically refresh lightweight ML models when uninitialized or >= 15 minutes old.
-    state = PropensityModelState.objects.filter(pk=1).only('trained_at').first()
-    is_stale = state is None or (timezone.now() - state.trained_at) >= AUTO_REFRESH_INTERVAL
-    if is_stale and (Order.objects.exists() or UserEvent.objects.exists()):
-        train_all_models()
-
-    period_events = UserEvent.objects.filter(
-        created_at__date__gte=start_date,
-        created_at__date__lte=today,
-    )
+def _build_ml_insights(period_start, period_end, period_orders_count: int) -> dict:
+    # Models are trained by the daily `train_analytics` job or the admin's retrain button, never here.
+    period_events = UserEvent.objects.filter(created_at__gte=period_start, created_at__lt=period_end)
     event_counts = {
         row['event_type']: row['c']
         for row in period_events.values('event_type').annotate(c=Count('id'))
@@ -88,6 +77,7 @@ def _build_ml_insights(start_date, today, period_orders_count: int) -> dict:
     bandit_stats = list(
         ProductBanditStat.objects.filter(product__is_active=True)
         .select_related('product')
+        .only('impressions', 'clicks', 'views', 'cart_adds', 'purchases', 'product__title', 'product__slug')
     )
     scored_bandits = [
         (
@@ -148,11 +138,13 @@ class DashboardView(views.APIView):
         if days not in (7, 30, 90):
             return Response({'detail': 'Choose a period of 7, 30, or 90 days.'}, status=400)
 
-        paid_orders = Order.objects.filter(status__in=['paid', 'processing', 'dispatched', 'delivered'])
-        total_revenue = paid_orders.aggregate(total=Sum('grand_total'))['total'] or 0
         today = timezone.localdate()
         start = today - timedelta(days=days - 1)
-        period_orders = paid_orders.filter(created_at__date__gte=start, created_at__date__lte=today)
+        # Plain timestamp bounds can use the created_at indexes; created_at__date cannot.
+        period_start = timezone.make_aware(datetime.combine(start, time.min))
+        period_end = timezone.make_aware(datetime.combine(today + timedelta(days=1), time.min))
+        period_orders = Order.objects.filter(
+            status__in=ELIGIBLE_ORDER_STATUSES, created_at__gte=period_start, created_at__lt=period_end)
         daily = period_orders.annotate(day=TruncDate('created_at')).values('day').annotate(
             revenue=Sum('grand_total'), orders=Count('id')
         )
@@ -162,19 +154,20 @@ class DashboardView(views.APIView):
              'orders': by_day.get(day, {}).get('orders', 0)}
             for day in (start + timedelta(days=i) for i in range(days))
         ]
-        period_totals = period_orders.aggregate(revenue=Sum('grand_total'), orders=Count('id'))
+        period_revenue = sum((day['revenue'] for day in sales_history), Decimal('0.00'))
+        period_orders_count = sum(day['orders'] for day in sales_history)
         line_total = ExpressionWrapper(F('quantity') * F('price_at_purchase'), output_field=DecimalField(max_digits=20, decimal_places=2))
         top_products = list(OrderItem.objects.filter(order__in=period_orders).values('product_title').annotate(
             units=Sum('quantity'), revenue=Sum(line_total)
         ).order_by('-revenue', 'product_title')[:5])
 
-        total_orders = Order.objects.count()
         total_products = Product.objects.filter(is_active=True).count()
         total_customers = User.objects.filter(role='customer', is_active=True).count()
 
-        orders_by_status = Order.objects.values('status').annotate(
-            count=Count('id')
-        )
+        status_rows = list(Order.objects.values('status').annotate(count=Count('id'), revenue=Sum('grand_total')))
+        orders_by_status = [{'status': row['status'], 'count': row['count']} for row in status_rows]
+        total_orders = sum(row['count'] for row in status_rows)
+        total_revenue = sum(row['revenue'] for row in status_rows if row['status'] in ELIGIBLE_ORDER_STATUSES)
 
         recent_orders = Order.objects.order_by('-created_at')[:5].values(
             'id', 'status', 'grand_total', 'created_at'
@@ -193,9 +186,9 @@ class DashboardView(views.APIView):
             'recent_orders': recent_orders,
             'low_stock': low_stock,
             'period_days': days,
-            'period_revenue': period_totals['revenue'] or Decimal('0.00'),
-            'period_orders': period_totals['orders'],
+            'period_revenue': period_revenue,
+            'period_orders': period_orders_count,
             'sales_history': sales_history,
             'top_products': top_products,
-            'ml_insights': _build_ml_insights(start, today, period_totals['orders'] or 0),
+            'ml_insights': _build_ml_insights(period_start, period_end, period_orders_count),
         })

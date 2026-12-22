@@ -2,6 +2,7 @@ from django.db import transaction
 from django.db.models import F
 from .models import Order
 from apps.products.models import Product
+from config.catalog_cache import invalidate_catalog_cache
 
 ALLOWED_TRANSITIONS = {
     'awaiting_payment': {'cancelled'},
@@ -34,6 +35,8 @@ def transition_order(order_id, new_status, *, expire_before=None):
             quantities[item.product_id] = quantities.get(item.product_id, 0) + item.quantity
         for product_id in sorted(quantities, key=str):
             Product.objects.filter(pk=product_id).update(stock=F('stock') + quantities[product_id])
+        # update() sends no signal.
+        invalidate_catalog_cache()
     order.status = new_status
     order.save(update_fields=['status', 'updated_at'])
     from .email_notifications import queue_status_update

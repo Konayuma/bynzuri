@@ -1,5 +1,6 @@
 from rest_framework import viewsets
 from rest_framework.permissions import IsAdminUser
+from config.catalog_cache import CachedReadMixin
 from .models import Province, Town, DeliveryMethod
 from .serializers import (
     ProvinceSerializer, ProvinceAdminSerializer,
@@ -8,20 +9,20 @@ from .serializers import (
 )
 
 
-class ProvinceViewSet(viewsets.ReadOnlyModelViewSet):
+class ProvinceViewSet(CachedReadMixin, viewsets.ReadOnlyModelViewSet):
     queryset = Province.objects.all()
     serializer_class = ProvinceSerializer
     pagination_class = None
 
 
-class TownViewSet(viewsets.ReadOnlyModelViewSet):
+class TownViewSet(CachedReadMixin, viewsets.ReadOnlyModelViewSet):
     queryset = Town.objects.all()
     serializer_class = TownSerializer
     pagination_class = None
     filterset_fields = ['province']
 
 
-class DeliveryMethodViewSet(viewsets.ReadOnlyModelViewSet):
+class DeliveryMethodViewSet(CachedReadMixin, viewsets.ReadOnlyModelViewSet):
     queryset = DeliveryMethod.objects.filter(is_active=True)
     serializer_class = DeliveryMethodSerializer
     pagination_class = None

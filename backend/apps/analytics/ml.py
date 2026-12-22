@@ -16,11 +16,12 @@ import random
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, F, Max, Min, Sum
+from django.db.models import Count, Max, Sum
 from django.utils import timezone
 
 from apps.orders.models import Order, OrderItem
 from apps.products.models import Product
+from config.catalog_cache import invalidate_catalog_cache
 from .models import (
     CustomerSegment,
     ProductBanditStat,
@@ -443,61 +444,6 @@ def train_product_similarities(top_k: int = 6) -> dict:
     return {'pairs': len(similarity_rows)}
 
 
-def increment_bandit_counters(events: list[UserEvent]) -> None:
-    """Atomically increment product bandit counters on event ingestion."""
-    deltas: dict = defaultdict(lambda: defaultdict(int))
-    field_map = {
-        'product_impression': 'impressions',
-        'product_click': 'clicks',
-        'product_view': 'views',
-        'add_to_cart': 'cart_adds',
-        'purchase': 'purchases',
-    }
-    for evt in events:
-        if not evt.product_id:
-            continue
-        col = field_map.get(evt.event_type)
-        if col:
-            deltas[evt.product_id][col] += 1
-
-    if not deltas:
-        return
-
-    existing_ids = set(
-        ProductBanditStat.objects.filter(product_id__in=deltas.keys())
-        .values_list('product_id', flat=True)
-    )
-    missing = [
-        ProductBanditStat(product_id=pid)
-        for pid in deltas.keys()
-        if pid not in existing_ids
-    ]
-    if missing:
-        ProductBanditStat.objects.bulk_create(missing, ignore_conflicts=True)
-
-    for pid, counts in deltas.items():
-        update_kwargs = {col: F(col) + val for col, val in counts.items()}
-        ProductBanditStat.objects.filter(product_id=pid).update(**update_kwargs)
-
-
-def record_paid_order(order: Order) -> None:
-    """Increment bandit purchase counters when an order is confirmed paid."""
-    items = list(order.items.exclude(product_id=None).values_list('product_id', 'quantity'))
-    if not items:
-        return
-    pids = {pid for pid, _ in items}
-    existing = set(
-        ProductBanditStat.objects.filter(product_id__in=pids).values_list('product_id', flat=True)
-    )
-    missing = [ProductBanditStat(product_id=pid) for pid in pids if pid not in existing]
-    if missing:
-        ProductBanditStat.objects.bulk_create(missing, ignore_conflicts=True)
-    for pid, qty in items:
-        ProductBanditStat.objects.filter(product_id=pid).update(
-            purchases=F('purchases') + max(1, int(qty or 1))
-        )
-
-
 def sync_bandit_stats() -> dict:
     """Reconcile ProductBanditStat from historical events and paid orders."""
     active_ids = list(Product.objects.filter(is_active=True).values_list('id', flat=True))
@@ -876,6 +822,8 @@ def train_all_models(prune_days: int | None = None) -> dict:
     similarities = train_product_similarities()
     segments = train_customer_segments()
     propensity = train_conversion_propensity()
+    # Cached product-page recommendations were ranked with the previous models.
+    invalidate_catalog_cache()
     return {
         'pruned_events': pruned,
         'bandit': bandit,

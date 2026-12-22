@@ -9,6 +9,11 @@ from .sitemap import sitemap
 
 
 def health_check(request):
+    """Liveness probe, called every few seconds: must not depend on the remote database."""
+    return JsonResponse({'status': 'healthy'})
+
+
+def database_health_check(request):
     try:
         with connection.cursor() as cursor:
             cursor.execute('SELECT 1')
@@ -20,6 +25,7 @@ def health_check(request):
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/health/', health_check, name='health-check'),
+    path('api/health/db/', database_health_check, name='database-health-check'),
     path('api/sitemap/', sitemap, name='storefront-sitemap'),
     path('api/auth/', include('apps.users.urls')),
     path('api/support/inquiries/', SupportInquiryCreateView.as_view(), name='support-inquiry-create'),

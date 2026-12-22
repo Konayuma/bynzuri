@@ -6,6 +6,7 @@ from django.db.models import Avg, Count
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from apps.products.models import Product
+from config.catalog_cache import invalidate_catalog_cache
 
 
 class Review(models.Model):
@@ -44,3 +45,5 @@ def update_product_review_stats(sender, instance, **kwargs):
             return
         stats = Review.objects.filter(product=product, is_approved=True).aggregate(avg=Avg('rating'), count=Count('id'))
         Product.objects.filter(pk=product.pk).update(rating=stats['avg'] or 0, review_count=stats['count'])
+        # update() sends no signal.
+        invalidate_catalog_cache()

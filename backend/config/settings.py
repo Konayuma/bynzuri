@@ -88,13 +88,36 @@ DATABASES = {
 }
 
 if os.environ.get('DATABASE_URL'):
-    DATABASES['default'] = dj_database_url.config(conn_max_age=60, conn_health_checks=True)
+    # The database is far from the web service, so opening a connection takes seconds: keep them.
+    DATABASES['default'] = dj_database_url.config(
+        conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', '3600')), conn_health_checks=True)
+    if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
+        # Notice a silently dropped idle connection quickly instead of hanging on it.
+        DATABASES['default']['OPTIONS'] = {
+            'connect_timeout': 10, 'keepalives_idle': 60, 'keepalives_interval': 10,
+            'keepalives_count': 3, 'tcp_user_timeout': 30000,
+            **DATABASES['default'].get('OPTIONS', {}),
+        }
 
 if os.environ.get('USE_SQLITE', '').lower() == 'true':
     DATABASES['default'] = {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
+
+CACHES = {
+    # Holds request throttling counters; the default of 300 entries would evict active ones.
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'OPTIONS': {'MAX_ENTRIES': 10000},
+    },
+    # Separate from 'default' so catalogue entries never evict request throttling counters.
+    'catalog': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'catalog',
+        'OPTIONS': {'MAX_ENTRIES': 500},
+    },
+}
 
 AUTH_USER_MODEL = 'users.User'
 
@@ -169,6 +192,9 @@ CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
 
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
+# Without a configured broker, queuing a task blocks the request while Celery retries.
+WHATSAPP_NOTIFICATIONS_ENABLED = bool(os.environ.get('CELERY_BROKER_URL', '').strip())
+CELERY_TASK_IGNORE_RESULT = True
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_BEAT_SCHEDULE = {
@@ -176,9 +202,9 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.orders.tasks.expire_unpaid_orders',
         'schedule': 3600.0,
     },
-    'refresh-analytics-models-every-15m': {
+    'refresh-analytics-models-daily': {
         'task': 'apps.analytics.tasks.refresh_analytics_models',
-        'schedule': 900.0,
+        'schedule': 86400.0,
     },
 }
 

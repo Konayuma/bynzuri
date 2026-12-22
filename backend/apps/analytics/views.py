@@ -1,5 +1,5 @@
 import json
-from django.db.models import DecimalField, Subquery, Value
+from django.db.models import DecimalField, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import permissions, status, throttling, views
@@ -8,8 +8,8 @@ from rest_framework.response import Response
 
 from apps.products.models import Product, SaleCampaign, StoreDiscount
 from apps.products.serializers import ProductListSerializer
+from config.catalog_cache import cached_payload
 from .ml import (
-    increment_bandit_counters,
     predict_session_propensity,
     recommend_product_ids,
     train_all_models,
@@ -75,16 +75,13 @@ class EventIngestView(views.APIView):
         requested_ids = {item['product_id'] for item in items if item.get('product_id')}
         requested_slugs = {item['product_slug'] for item in items if item.get('product_slug')}
 
-        valid_ids = set()
-        if requested_ids:
-            valid_ids = set(
-                Product.objects.filter(id__in=requested_ids).values_list('id', flat=True)
-            )
         slug_to_id = {}
-        if requested_slugs:
+        if requested_ids or requested_slugs:
             slug_to_id = dict(
-                Product.objects.filter(slug__in=requested_slugs).values_list('slug', 'id')
+                Product.objects.filter(Q(id__in=requested_ids) | Q(slug__in=requested_slugs))
+                .values_list('slug', 'id')
             )
+        valid_ids = set(slug_to_id.values())
 
         auth_user = request.user if getattr(request.user, 'is_authenticated', False) else None
         records = []
@@ -106,7 +103,6 @@ class EventIngestView(views.APIView):
             )
 
         created = UserEvent.objects.bulk_create(records)
-        increment_bandit_counters(created)
         return Response({'recorded': len(created)}, status=status.HTTP_202_ACCEPTED)
 
 
@@ -123,6 +119,14 @@ class RecommendationsView(views.APIView):
         except (TypeError, ValueError):
             limit = 4
 
+        known = request.query_params['known'].split(',')[:12] if 'known' in request.query_params else None
+        if product_slug:
+            # Product-page suggestions are the same for every visitor.
+            key = f'similar:{request.build_absolute_uri("/")}:{product_slug}:{limit}:{known}'
+            return Response(cached_payload(key, lambda: self._recommend(request, product_slug, None, limit, known)))
+        return Response(self._recommend(request, None, session_id, limit, known))
+
+    def _recommend(self, request, product_slug, session_id, limit, known):
         products = recommend_product_ids(
             Product.objects.filter(is_active=True).only('id', 'stock'),
             product_slug=product_slug,
@@ -131,14 +135,13 @@ class RecommendationsView(views.APIView):
             limit=limit,
         )
         ids = [str(product.pk) for product in products]
-        known = set(request.query_params.get('known', '').split(',')[:12])
-        missing = [pk for pk in ids if pk not in known]
+        missing = [pk for pk in ids if pk not in (known or ())]
         details = _annotated_active_products().in_bulk(missing)
         ordered = [details[product.pk] for product in products if product.pk in details]
         data = ProductListSerializer(ordered, many=True, context={'request': request}).data
-        if 'known' in request.query_params:
-            return Response({'ids': ids, 'results': data})
-        return Response({'results': data})
+        if known is not None:
+            return {'ids': ids, 'results': data}
+        return {'results': data}
 
 
 class SessionInsightView(views.APIView):

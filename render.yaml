@@ -73,3 +73,21 @@ services:
         value: hairskincare@bynzuri.com
       - key: PUBLIC_SITE_URL
         value: https://www.bynzuri.com
+
+  # Retrains recommendations and customer segments, and deletes events older than 180 days.
+  - type: cron
+    name: bynzuri-daily-analytics
+    runtime: python
+    rootDir: backend
+    schedule: "0 1 * * *"
+    buildCommand: ./render-build.sh
+    startCommand: python manage.py train_analytics --prune-days 180
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.3
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
